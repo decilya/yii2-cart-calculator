@@ -1,5 +1,5 @@
 .NOTPARALLEL:
-.PHONY: env up down build logs shell composer-install test stan cs-fix smoke init check
+.PHONY: env up down build logs shell composer-install test stan cs-fix smoke smoke-cart init check
 
 COMPOSE = docker compose
 APP = $(COMPOSE) run --rm app
@@ -43,6 +43,11 @@ cs-fix: env
 
 smoke:
 	curl -sS http://localhost:8080/api/v1/health
+
+smoke-cart:
+	curl -sS -X POST http://localhost:8080/api/v1/cart/calculation \
+		-H 'Content-Type: application/json' \
+		-d '{"lines":[{"sku":"WHEY-1KG","quantity":1}],"registered":true,"promo_code":"WINTER10","delivery_type":"standard"}'
 
 init: up composer-install test smoke
 

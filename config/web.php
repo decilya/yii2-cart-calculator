@@ -43,6 +43,7 @@ return [
             'showScriptName' => false,
             'rules' => [
                 'GET api/v1/health' => 'v1/health/index',
+                'POST api/v1/cart/calculation' => 'v1/cart/calculate',
             ],
         ],
         'errorHandler' => [
