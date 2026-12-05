@@ -5,39 +5,32 @@ declare(strict_types=1);
 namespace Dancecolor\Cart\Http\Bootstrap;
 
 use Dancecolor\Cart\Domain\Config\Settings;
+use Dancecolor\Cart\Domain\Contract\CatalogRepository;
+use Dancecolor\Cart\Domain\Contract\DiscountResolver;
+use Dancecolor\Cart\Domain\Contract\PromoCodeRepository;
+use Dancecolor\Cart\Domain\Discount\CategoryDiscountResolver;
+use Dancecolor\Cart\Infrastructure\Catalog\JsonCatalogRepository;
 use Dancecolor\Cart\Infrastructure\Clock\SystemClock;
 use Dancecolor\Cart\Infrastructure\Config\JsonSettingsLoader;
+use Dancecolor\Cart\Infrastructure\PromoCode\JsonPromoCodeRepository;
 use Psr\Clock\ClockInterface;
 use Yii;
 use yii\base\Application;
 use yii\base\BootstrapInterface;
-use Dancecolor\Cart\Domain\Contract\PromoCodeRepository;
-use Dancecolor\Cart\Infrastructure\PromoCode\JsonPromoCodeRepository;
 
 /**
  * Место сборки зависимостей: единственное место, где интерфейсы
  * связываются с конкретными реализациями.
  *
- * Домен и прикладной слой не знают, откуда берутся настройки и часы.
- * Они получают зависимости через конструктор, а конкретные классы
- * подставляются только здесь, на границе фреймворка. Благодаря этому
- * юнит-тесты домена собираются руками, без Yii и без контейнера.
- *
- * Обращения к контейнеру допустимы только в этом классе. В домене
- * и прикладных сценариях Yii::$app и Yii::$container встречаться не должны.
+ * Домен и прикладной слой не знают, откуда берутся настройки, часы,
+ * каталог и промокоды. Обращения к контейнеру допустимы только здесь.
+ * Пояс магазина берётся из настроек и передаётся репозиториям и часам,
+ * чтобы даты акций и «сейчас» жили в одном поясе.
  */
 final class DomainBootstrap implements BootstrapInterface
 {
     /**
-     * Регистрирует зависимости в контейнере Yii.
-     *
-     * Фабрики заданы замыканиями и вычисляются лениво: объект создаётся
-     * в момент первого запроса зависимости. Часы берут часовой пояс
-     * из настроек, поэтому пояс не зашит в код и меняется файлом.
-     *
-     * Контейнер вызывает замыкание с тремя аргументами, они нам не нужны,
-     * поэтому в сигнатуре они не объявлены. Подсказка типа нужна, потому
-     * что контейнер возвращает общий object, а часам нужен конкретный Settings.
+     * Регистрирует зависимости в контейнере Yii ленивыми фабриками.
      *
      * @param Application $app приложение, которое сейчас запускается
      *
@@ -61,8 +54,27 @@ final class DomainBootstrap implements BootstrapInterface
             return new SystemClock($settings->timezone);
         });
 
-        $container->set(PromoCodeRepository::class, static function () use ($root): PromoCodeRepository {
-            return new JsonPromoCodeRepository($root . '/data/promocodes.json');
+        $container->set(CatalogRepository::class, static function () use ($container, $root): CatalogRepository {
+            /** @var Settings $settings */
+            $settings = $container->get(Settings::class);
+
+            return new JsonCatalogRepository($root . '/data/catalog.json', $settings->timezone);
+        });
+
+        $container->set(PromoCodeRepository::class, static function () use ($container, $root): PromoCodeRepository {
+            /** @var Settings $settings */
+            $settings = $container->get(Settings::class);
+
+            return new JsonPromoCodeRepository($root . '/data/promocodes.json', $settings->timezone);
+        });
+
+        $container->set(DiscountResolver::class, static function () use ($container): DiscountResolver {
+            /** @var CatalogRepository $catalogRepository */
+            $catalogRepository = $container->get(CatalogRepository::class);
+            /** @var ClockInterface $clock */
+            $clock = $container->get(ClockInterface::class);
+
+            return new CategoryDiscountResolver($catalogRepository, $clock);
         });
     }
 }
