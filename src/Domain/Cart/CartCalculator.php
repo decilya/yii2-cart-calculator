@@ -22,23 +22,20 @@ use Psr\Clock\ClockInterface;
  *
  * Без состояния: все зависимости приходят через конструктор, в полях
  * ничего не копится. На один запрос — один вызов `calculate`, который
- * возвращает готовый `CartCalculation`.
+ * возвращает готовый `CartCalculation`. Пустая корзина до сервиса не
+ * доходит: её отсекает форма запроса правилом required.
  *
  * Порядок расчёта:
  * 1. `resolvePromoCode` — ищет промокод и проверяет срок действия;
- * 2. цикл по строкам: для каждой строки собираю композицию скидок
- *    (5% зарегистрированного + максимум категорийная + промокод)
- *    с потолком 100, потом один раз округляю итог строки до рубля
- *    по правилу half-up. Попутно копятся `goodsTotal`, `baseTotal`
- *    и суммы по юрлицам;
- * 3. `assertPromoMinTotal` — проверка минимальной суммы по итогу строк;
- * 4. подарок отдельной строкой с нулевым итогом, если `goodsTotal`
- *    достиг порога. Сам подарок в порогах и платежах не участвует;
- * 5. цена доставки: стандартная бесплатна от порога, экспресс всегда
- *    платная;
- * 6. разбивка на платежи по юрлицам: доставка целиком на юрлицо с
- *    большей суммой товаров; при равенстве — на юрлицо с лексикографически
- *    меньшим id.
+ * 2. цикл по строкам: композиция скидок (5% зарегистрированного +
+ *    максимум категорийная + промокод) с потолком 100, затем одно
+ *    округление итога строки до рубля по правилу половины вверх;
+ *    попутно копятся база, итог товаров и суммы по юрлицам;
+ * 3. `assertPromoMinTotal` — минимальная сумма промокода по итогу строк;
+ * 4. подарок отдельной строкой с нулевым итогом от порога;
+ * 5. цена доставки: стандартная бесплатна от порога, экспресс платная всегда;
+ * 6. разбивка на платежи: доставка целиком на юрлицо с большей суммой
+ *    товаров, при равенстве — на лексикографически меньший id.
  *
  * Доменные исключения долетают до ErrorHandler, где превращаются в 422.
  */
@@ -107,13 +104,17 @@ final class CartCalculator
      *
      * @return CartCalculation посчитанная корзина
      *
-     * @throws DomainException если товар, промокод не найдены или правила нарушены
+     * @throws DomainException если товар или промокод не найдены либо правило нарушено
      */
     public function calculate(CalculateCartCommand $command): CartCalculation
     {
         $resolvedPromoCode = $this->resolvePromoCode($command->promoCode);
         $promotions = $this->catalogRepository->findAllPromotions();
         $registeredDiscount = $command->registered ? $this->settings->registeredDiscount : Percent::zero();
+        $promoPercent = $resolvedPromoCode?->percent;
+        // Момент проверки берётся один раз на весь расчёт корзины,
+        // чтобы все строки получили скидку по одному и тому же набору акций.
+        $now = $this->clock->now();
 
         $composition = new DiscountComposition();
         $baseTotal = Money::zero();
@@ -131,8 +132,7 @@ final class CartCalculator
             }
 
             $base = $catalogItem->price->multiplyByQuantity((string)$cartLine->quantity);
-            $categoryPercent = $this->discountResolver->resolveForItem($catalogItem, $promotions);
-            $promoPercent = $resolvedPromoCode?->percent;
+            $categoryPercent = $this->discountResolver->resolveForItem($catalogItem, $promotions, $now);
             $linePercent = $composition->compose($registeredDiscount, $categoryPercent, $promoPercent);
 
             $discount = $base->multiplyByPercent($linePercent);
@@ -185,8 +185,8 @@ final class CartCalculator
     /**
      * Находит промокод и проверяет срок действия.
      *
-     * Возвращает null, если код не задан — это семантика отсутствия.
-     * Несуществующий или просроченный код — доменное исключение.
+     * Возвращает null, если код не задан: отсутствие промокода — нормальная
+     * ситуация, а не ошибка. Несуществующий или просроченный код — исключение.
      *
      * @param ?string $promoCode код промокода или null
      *
@@ -235,8 +235,9 @@ final class CartCalculator
         }
 
         if (!$goodsTotal->greaterThanOrEqual($resolved->minTotal)) {
+            // Клиенту нужны рубли с копейками, а не нормализованные шесть знаков.
             throw new DomainException(
-                'Минимальная сумма промокода не достигнута: нужно ' . $resolved->minTotal->amount,
+                'Минимальная сумма промокода не достигнута: нужно ' . $resolved->minTotal->toRublesString(),
                 DomainException::PROMO_CODE_MIN_TOTAL_NOT_REACHED
             );
         }
@@ -275,12 +276,10 @@ final class CartCalculator
     /**
      * Выбирает цену доставки по типу и порогу.
      *
-     * Экспресс-доставка всегда платная, стандартная бесплатна от порога.
-     *
      * @param DeliveryType $deliveryType тип доставки
      * @param Money $goodsTotal сумма товаров после скидок
      *
-     * @return Money цена доставки, ноль для бесплатной
+     * @return Money цена доставки, ноль для бесплатной стандартной
      */
     private function resolveDeliveryPrice(DeliveryType $deliveryType, Money $goodsTotal): Money
     {
@@ -300,7 +299,7 @@ final class CartCalculator
      * при равенстве — на юрлицо с лексикографически меньшим id, чтобы
      * результат был детерминированным.
      *
-     * @param array<string, Money> $entityTotals суммы по юрлицам
+     * @param array<string, Money> $entityTotals суммы товаров по юрлицам
      * @param Money $deliveryPrice цена доставки
      *
      * @return Payment[] список платежей

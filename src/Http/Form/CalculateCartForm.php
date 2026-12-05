@@ -21,7 +21,7 @@ use yii\base\Model;
  * Контракт тела запроса в snake_case: lines, registered, promo_code,
  * delivery_type. promo_code нормализуется фильтром в `rules()`: пустая
  * строка и пробелы по краям превращаются в `null`, что равносильно
- * «промокода нет». `toCommand()` читает уже готовый атрибут без
+ * "промокода нет". `toCommand()` читает уже готовый атрибут без
  * повторных преобразований.
  */
 final class CalculateCartForm extends Model
@@ -79,6 +79,7 @@ final class CalculateCartForm extends Model
         }
 
         $trimmed = trim($value);
+
         return $trimmed === '' ? null : $trimmed;
     }
 
@@ -100,6 +101,7 @@ final class CalculateCartForm extends Model
         $lines = $this->$attribute;
         if (!is_array($lines)) {
             $this->addError($attribute, 'Строки корзины должны быть массивом.');
+
             return;
         }
 
@@ -137,7 +139,7 @@ final class CalculateCartForm extends Model
     {
         $cartLines = [];
         // Валидация гарантирует, что lines — массив; is_array нужен
-        // только для статического анализа, который не видит контракт validate().
+        // только статическому анализу, который не видит контракт validate().
         if (is_array($this->lines)) {
             foreach ($this->lines as $line) {
                 $cartLines[] = new CartLine(Sku::fromString($line['sku']), (int)$line['quantity']);

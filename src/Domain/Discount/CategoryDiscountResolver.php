@@ -9,7 +9,7 @@ use Dancecolor\Cart\Domain\Catalog\CategoryId;
 use Dancecolor\Cart\Domain\Contract\CatalogRepository;
 use Dancecolor\Cart\Domain\Contract\DiscountResolver;
 use Dancecolor\Cart\Domain\Money\Percent;
-use Psr\Clock\ClockInterface;
+use DateTimeImmutable;
 
 /**
  * Политика категорийных скидок: максимум между применимыми акциями.
@@ -23,23 +23,24 @@ use Psr\Clock\ClockInterface;
  * скрытая категория выключает свою акцию, но не блокирует наследуемую
  * скидку от видимого предка. Это правило из таблицы решений README.
  *
- * Сервис stateless: зависимости приходят через конструктор, промежуточного
- * состояния в полях нет, только ссылки на репозиторий и часы.
+ * Момент проверки передаётся параметром, а не берётся из часов внутри:
+ * это гарантирует детерминированность расчёта одной корзины даже на
+ * границе суток акции. Сервис stateless: зависимости приходят через
+ * конструктор, промежуточного состояния в полях нет.
  */
 final class CategoryDiscountResolver implements DiscountResolver
 {
+    /**
+     * @var CatalogRepository репозиторий для обхода дерева категорий
+     */
     private CatalogRepository $catalogRepository;
-
-    private ClockInterface $clock;
 
     /**
      * @param CatalogRepository $catalogRepository репозиторий для обхода дерева категорий
-     * @param ClockInterface $clock часы магазина для проверки срока акции
      */
-    public function __construct(CatalogRepository $catalogRepository, ClockInterface $clock)
+    public function __construct(CatalogRepository $catalogRepository)
     {
         $this->catalogRepository = $catalogRepository;
-        $this->clock = $clock;
     }
 
     /**
@@ -47,12 +48,12 @@ final class CategoryDiscountResolver implements DiscountResolver
      *
      * @param CatalogItem $catalogItem товар, для которого ищем скидку
      * @param CategoryPromotion[] $promotions набор акций категорий
+     * @param DateTimeImmutable $now момент проверки (один на весь расчёт корзины)
      *
      * @return ?Percent максимальная применимая скидка или null
      */
-    public function resolveForItem(CatalogItem $catalogItem, array $promotions): ?Percent
+    public function resolveForItem(CatalogItem $catalogItem, array $promotions, DateTimeImmutable $now): ?Percent
     {
-        $now = $this->clock->now();
         $applicablePercent = null;
 
         foreach ($promotions as $promotion) {

@@ -34,7 +34,7 @@ use yii\base\BootstrapInterface;
  * Обращения к контейнеру допустимы только в этом классе. В домене
  * и прикладных сценариях `Yii::$app` и `Yii::$container` встречаться
  * не должны. Пояс магазина беру из настроек и передаю репозиториям
- * и часам, чтобы даты акций и «сейчас» жили в одном поясе.
+ * и часам, чтобы даты акций и "сейчас" жили в одном поясе.
  */
 final class DomainBootstrap implements BootstrapInterface
 {
@@ -84,10 +84,8 @@ final class DomainBootstrap implements BootstrapInterface
         $container->set(DiscountResolver::class, static function () use ($container): DiscountResolver {
             /** @var CatalogRepository $catalogRepository */
             $catalogRepository = $container->get(CatalogRepository::class);
-            /** @var ClockInterface $clock */
-            $clock = $container->get(ClockInterface::class);
 
-            return new CategoryDiscountResolver($catalogRepository, $clock);
+            return new CategoryDiscountResolver($catalogRepository);
         });
 
         $container->set(CartCalculator::class, static function () use ($container): CartCalculator {

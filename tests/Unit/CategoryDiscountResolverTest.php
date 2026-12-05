@@ -9,6 +9,7 @@ use Dancecolor\Cart\Domain\Catalog\Category;
 use Dancecolor\Cart\Domain\Catalog\CategoryId;
 use Dancecolor\Cart\Domain\Catalog\LegalEntityId;
 use Dancecolor\Cart\Domain\Catalog\Sku;
+use Dancecolor\Cart\Domain\Contract\DiscountResolver;
 use Dancecolor\Cart\Domain\Discount\CategoryDiscountResolver;
 use Dancecolor\Cart\Domain\Discount\CategoryPromotion;
 use Dancecolor\Cart\Domain\Money\Money;
@@ -17,7 +18,6 @@ use Dancecolor\Cart\Tests\Support\FakeCatalogRepository;
 use DateTimeImmutable;
 use DateTimeZone;
 use PHPUnit\Framework\TestCase;
-use Psr\Clock\ClockInterface;
 
 /**
  * Проверяет политику категорийных скидок.
@@ -27,20 +27,26 @@ use Psr\Clock\ClockInterface;
  * между акциями, наследование вниз, скрытая категория выключает свою
  * акцию, товар без категорий не получает скидку, просроченная акция
  * не применяется.
+ *
+ * Момент проверки фиксирован в setUp, чтобы все тесты использовали
+ * одно и то же время — это гарантирует детерминированность.
  */
 final class CategoryDiscountResolverTest extends TestCase
 {
     private DateTimeZone $moscow;
 
-    private ClockInterface $clock;
+    private DateTimeImmutable $now;
+
+    private DiscountResolver $resolver;
 
     /**
-     * Инициализирует пояс Москвы и фиксированные часы на середину декабря.
+     * Инициализирует пояс Москвы, фиксированный момент и резолвер.
      */
     protected function setUp(): void
     {
         $this->moscow = new DateTimeZone('Europe/Moscow');
-        $this->clock = $this->fixedClock('2026-12-15 12:00:00');
+        $this->now = new DateTimeImmutable('2026-12-15 12:00:00', $this->moscow);
+        $this->resolver = new CategoryDiscountResolver($this->repository());
     }
 
     /**
@@ -48,12 +54,11 @@ final class CategoryDiscountResolverTest extends TestCase
      */
     public function testAppliesPromotionOfOwnCategory(): void
     {
-        $resolver = new CategoryDiscountResolver($this->repository(), $this->clock);
         $catalogItem = $this->item([CategoryId::fromString('protein')]);
 
-        $percent = $resolver->resolveForItem($catalogItem, [
+        $percent = $this->resolver->resolveForItem($catalogItem, [
             $this->promotion('protein', '10'),
-        ]);
+        ], $this->now);
 
         self::assertNotNull($percent);
         self::assertTrue($percent->equals(Percent::fromString('10')));
@@ -64,12 +69,11 @@ final class CategoryDiscountResolverTest extends TestCase
      */
     public function testHiddenCategoryDisablesOwnPromotion(): void
     {
-        $resolver = new CategoryDiscountResolver($this->repository(), $this->clock);
         $catalogItem = $this->item([CategoryId::fromString('vitamins')]);
 
-        $percent = $resolver->resolveForItem($catalogItem, [
+        $percent = $this->resolver->resolveForItem($catalogItem, [
             $this->promotion('vitamins', '30'),
-        ]);
+        ], $this->now);
 
         self::assertNull($percent);
     }
@@ -79,13 +83,12 @@ final class CategoryDiscountResolverTest extends TestCase
      */
     public function testTakesMaxBetweenPromotions(): void
     {
-        $resolver = new CategoryDiscountResolver($this->repository(), $this->clock);
         $catalogItem = $this->item([CategoryId::fromString('clothes'), CategoryId::fromString('protein')]);
 
-        $percent = $resolver->resolveForItem($catalogItem, [
+        $percent = $this->resolver->resolveForItem($catalogItem, [
             $this->promotion('protein', '10'),
             $this->promotion('clothes', '20'),
-        ]);
+        ], $this->now);
 
         self::assertNotNull($percent);
         self::assertTrue($percent->equals(Percent::fromString('20')));
@@ -96,24 +99,20 @@ final class CategoryDiscountResolverTest extends TestCase
      */
     public function testItemWithoutCategoriesGetsNoDiscount(): void
     {
-        $resolver = new CategoryDiscountResolver($this->repository(), $this->clock);
         $catalogItem = $this->item([]);
 
-        $percent = $resolver->resolveForItem($catalogItem, [
+        $percent = $this->resolver->resolveForItem($catalogItem, [
             $this->promotion('protein', '10'),
-        ]);
+        ], $this->now);
 
         self::assertNull($percent);
     }
 
     /**
      * Просроченная акция не применяется.
-     *
-     * @throws \Exception если дата некорректна
      */
     public function testExpiredPromotionIsIgnored(): void
     {
-        $resolver = new CategoryDiscountResolver($this->repository(), $this->clock);
         $catalogItem = $this->item([CategoryId::fromString('protein')]);
 
         $expiredPromotion = new CategoryPromotion(
@@ -123,7 +122,7 @@ final class CategoryDiscountResolverTest extends TestCase
             dateTo: new DateTimeImmutable('2026-11-30 23:59:59', $this->moscow)
         );
 
-        $percent = $resolver->resolveForItem($catalogItem, [$expiredPromotion]);
+        $percent = $this->resolver->resolveForItem($catalogItem, [$expiredPromotion], $this->now);
 
         self::assertNull($percent);
     }
@@ -133,12 +132,11 @@ final class CategoryDiscountResolverTest extends TestCase
      */
     public function testPromotionInheritsDownToDescendant(): void
     {
-        $resolver = new CategoryDiscountResolver($this->repository(), $this->clock);
         $catalogItem = $this->item([CategoryId::fromString('protein')]);
 
-        $percent = $resolver->resolveForItem($catalogItem, [
+        $percent = $this->resolver->resolveForItem($catalogItem, [
             $this->promotion('nutrition', '10'),
-        ]);
+        ], $this->now);
 
         self::assertNotNull($percent);
         self::assertTrue($percent->equals(Percent::fromString('10')));
@@ -149,12 +147,11 @@ final class CategoryDiscountResolverTest extends TestCase
      */
     public function testHiddenIntermediateCategoryDoesNotBlockAncestorPromotion(): void
     {
-        $resolver = new CategoryDiscountResolver($this->repository(), $this->clock);
         $catalogItem = $this->item([CategoryId::fromString('vitamins')]);
 
-        $percent = $resolver->resolveForItem($catalogItem, [
+        $percent = $this->resolver->resolveForItem($catalogItem, [
             $this->promotion('nutrition', '10'),
-        ]);
+        ], $this->now);
 
         self::assertNotNull($percent);
         self::assertTrue($percent->equals(Percent::fromString('10')));
@@ -203,8 +200,6 @@ final class CategoryDiscountResolverTest extends TestCase
      * @param string $percent процент скидки
      *
      * @return CategoryPromotion активная на момент часов акция
-     *
-     * @throws \Exception если дата некорректна
      */
     private function promotion(string $categoryId, string $percent): CategoryPromotion
     {
@@ -214,47 +209,5 @@ final class CategoryDiscountResolverTest extends TestCase
             dateFrom: new DateTimeImmutable('2026-12-01 00:00:00', $this->moscow),
             dateTo: new DateTimeImmutable('2026-12-31 23:59:59', $this->moscow)
         );
-    }
-
-    /**
-     * Возвращает часы, застывшие на заданном моменте.
-     *
-     * Фиксированные часы нужны, чтобы политика проверялась детерминированно:
-     * без них тест зависел бы от системного времени.
-     *
-     * @param string $moment момент в формате Y-m-d H:i:s
-     *
-     * @return ClockInterface часы, отдающие заданный момент
-     */
-    private function fixedClock(string $moment): ClockInterface
-    {
-        /** вернем анонимный  класс для теста */
-        return new class($moment, $this->moscow) implements ClockInterface {
-            private string $moment;
-
-            private DateTimeZone $timezone;
-
-            /**
-             * Запоминает момент и пояс для ответа now().
-             *
-             * @param string $moment застывший момент
-             * @param DateTimeZone $timezone пояс момента
-             */
-            public function __construct(string $moment, DateTimeZone $timezone)
-            {
-                $this->moment = $moment;
-                $this->timezone = $timezone;
-            }
-
-            /**
-             * Возвращает застывший момент вместо системного времени.
-             *
-             * @return DateTimeImmutable фиксированный момент
-             */
-            public function now(): DateTimeImmutable
-            {
-                return new DateTimeImmutable($this->moment, $this->timezone);
-            }
-        };
     }
 }

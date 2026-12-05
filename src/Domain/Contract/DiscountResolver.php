@@ -7,6 +7,7 @@ namespace Dancecolor\Cart\Domain\Contract;
 use Dancecolor\Cart\Domain\Catalog\CatalogItem;
 use Dancecolor\Cart\Domain\Discount\CategoryPromotion;
 use Dancecolor\Cart\Domain\Money\Percent;
+use DateTimeImmutable;
 
 /**
  * Политика скидок по категориям.
@@ -16,8 +17,9 @@ use Dancecolor\Cart\Domain\Money\Percent;
  * акциями берётся максимум, а не сумма; наследование строго вниз;
  * скрытая категория выключает только свою акцию.
  *
- * Акции передаются параметром, а не тянутся внутри: это держит сервис
- * stateless и позволяет тестировать политику без репозитория данных.
+ * Момент проверки передаётся параметром, а не берётся из часов внутри:
+ * это гарантирует детерминированность расчёта одной корзины даже на
+ * границе суток акции.
  */
 interface DiscountResolver
 {
@@ -26,8 +28,9 @@ interface DiscountResolver
      *
      * @param CatalogItem $catalogItem товар, для которого ищем скидку
      * @param CategoryPromotion[] $promotions набор акций категорий
+     * @param DateTimeImmutable $now момент проверки (один на весь расчёт корзины)
      *
-     * @return ?Percent максимальная применимая скидка или null, если ни одна акция не подходит
+     * @return ?Percent максимальная применимая скидка или null
      */
-    public function resolveForItem(CatalogItem $catalogItem, array $promotions): ?Percent;
+    public function resolveForItem(CatalogItem $catalogItem, array $promotions, DateTimeImmutable $now): ?Percent;
 }

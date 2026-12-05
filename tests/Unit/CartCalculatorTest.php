@@ -474,7 +474,7 @@ final class CartCalculatorTest extends TestCase
             catalogRepository: $catalogRepository,
             promoCodeRepository: new InMemoryPromoCodeRepository($promoCodes),
             settings: $this->defaultSettings(),
-            discountResolver: new CategoryDiscountResolver($catalogRepository, $this->clock),
+            discountResolver: new CategoryDiscountResolver($catalogRepository),
             roundingPolicy: new HalfUpToRuble(),
             clock: $this->clock
         );

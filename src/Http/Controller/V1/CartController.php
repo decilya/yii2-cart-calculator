@@ -11,6 +11,7 @@ use Dancecolor\Cart\Http\Form\CalculateCartForm;
 use Yii;
 use yii\filters\ContentNegotiator;
 use yii\filters\VerbFilter;
+use yii\web\Application as WebApplication;
 use yii\web\BadRequestHttpException;
 use yii\web\Controller;
 use yii\web\Request;
@@ -24,9 +25,9 @@ use yii\web\Response;
  * Бизнес-правил здесь нет. Калькулятор подставляется контейнером через
  * конструктор, как и часы в HealthController.
  *
- * CSRF отключён: API-эндпоинт не использует куки аутентификации,
- * токен не нужен. Тело запроса читаю только в веб-приложении, тип
- * приложения отсекаю проверкой перед обращением к компоненту.
+ * CSRF отключён: эндпоинт не использует куки аутентификации, токен не нужен.
+ * Тело запроса читается только в веб-приложении: тип приложения отсекается
+ * проверкой перед обращением к компоненту запроса.
  */
 final class CartController extends Controller
 {
@@ -85,16 +86,16 @@ final class CartController extends Controller
      *
      * @return array<string, mixed> расчёт корзины для JSON-ответа
      *
-     * @throws BadRequestHttpException|\yii\base\InvalidConfigException если тело запроса не прошло валидацию
+     * @throws BadRequestHttpException если тело запроса не прошло валидацию
      */
     public function actionCalculate(): array
     {
-        // Граница фреймворка: тело запроса берём у приложения.
+        // Граница фреймворка: тело запроса берётся у приложения.
         // В домене и формах обращений к Yii::$app нет. Проверки типа
-        // сужают union из описаний Yii: консоль и null не должны
-        // попасть в расчёт даже при ошибочном вызове.
+        // сужают union из описаний Yii: консоль и null не должны попасть
+        // в расчёт даже при ошибочном вызове.
         $app = Yii::$app;
-        if (!$app instanceof \yii\web\Application) {
+        if (!$app instanceof WebApplication) {
             throw new BadRequestHttpException('Ожидается веб-приложение.');
         }
 
@@ -169,7 +170,7 @@ final class CartController extends Controller
     /**
      * Процент для ответа: нормализованное значение без хвостовых нулей.
      *
-     * Убираем нули строкой, а не масштабом: "25.000000" становится "25",
+     * Нули убираются строкой, а не масштабом: "25.000000" становится "25",
      * "7.500000" — "7.5", точность не теряется и усечения нет.
      *
      * @param Percent $percent применённый процент
