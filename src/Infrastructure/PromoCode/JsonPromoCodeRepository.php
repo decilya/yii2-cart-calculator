@@ -11,82 +11,156 @@ use Dancecolor\Cart\Domain\PromoCode\PromoCode;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
+use JsonException;
+use Throwable;
 
 /**
  * JSON-реализация репозитория промокодов.
  *
- * Читает данные из файла promocodes.json и преобразует их в доменные
- * объекты. Файл загружается один раз при создании репозитория, чтобы
- * не читать диск при каждом запросе. В тестах можно подменить путь
- * на временный файл.
- *
- * Парсинг строк в даты живёт здесь, а не в VO: часовой пояс берётся
- * из настроек магазина, а VO не должен знать про инфраструктуру.
+ * Пояс магазина приходит через конструктор из настроек. Код нормализуется
+ * один раз и одинаково идёт и в индекс, и в VO: запись с пробелами по краям
+ * находится по очищенному коду. Некорректная запись падает при загрузке,
+ * а не превращается в промокод с нулевым процентом.
+ * Контракт ошибок один: InvalidArgumentException, битый JSON оборачивается.
  */
 final class JsonPromoCodeRepository implements PromoCodeRepository
 {
     /**
-     * @var PromoCode[] промокоды, индексированные по коду
+     * @var PromoCode[] промокоды, индексированные по нормализованному коду
      */
     private array $promoCodes = [];
 
     /**
-     * Создаёт репозиторий и загружает данные из файла.
-     *
-     * @param string $path путь до файла promocodes.json
-     *
-     * @throws InvalidArgumentException если файл не читается или структура неверна
+     * @var DateTimeZone пояс магазина для границ срока действия
      */
-    public function __construct(string $path)
+    private DateTimeZone $timezone;
+
+    /**
+     * Создаёт репозиторий: проверяет пояс и загружает файл промокодов.
+     *
+     * @param string $path путь до promocodes.json
+     * @param string $timezone идентификатор пояса из настроек
+     *
+     * @throws InvalidArgumentException если пояс, файл или структура неверны
+     */
+    public function __construct(string $path, string $timezone)
     {
+        try {
+            $this->timezone = new DateTimeZone($timezone);
+        } catch (Throwable $exception) {
+            throw new InvalidArgumentException('Некорректный часовой пояс промокодов: ' . $timezone, 0, $exception);
+        }
+
         $this->load($path);
     }
 
     /**
-     * Читает файл и парсит данные.
+     * Читает файл и разбирает записи. Ловится Throwable, а не Exception:
+     * TypeError и ValueError от невалидных данных тоже ошибка конфигурации.
      *
      * @param string $path путь до файла
      *
-     * @throws InvalidArgumentException если файл не читается
-     * @throws \Exception
+     * @throws InvalidArgumentException если файл не читается или запись неверна
      */
     private function load(string $path): void
     {
-        $fileContents = @file_get_contents($path);
+        // is_file + is_readable отсекают отсутствующий путь, каталог вместо файла
+        // и запрещённые права без PHP-warning. Проверка false остаётся на гонку.
+        if (!is_file($path) || !is_readable($path)) {
+            throw new InvalidArgumentException('Не удалось прочитать файл промокодов: ' . $path);
+        }
+
+        $fileContents = file_get_contents($path);
         if ($fileContents === false) {
             throw new InvalidArgumentException('Не удалось прочитать файл промокодов: ' . $path);
         }
 
-        $rawEntries = json_decode($fileContents, true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($rawEntries)) {
+        try {
+            $promoEntries = json_decode($fileContents, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException(
+                'Файл промокодов не является валидным JSON: ' . $exception->getMessage(),
+                0,
+                $exception
+            );
+        }
+
+        if (!is_array($promoEntries)) {
             throw new InvalidArgumentException('Файл промокодов должен содержать JSON-массив.');
         }
 
-        $moscow = new DateTimeZone('Europe/Moscow');
-
-        foreach ($rawEntries as $entry) {
-            if (!is_array($entry)) {
-                continue;
+        foreach ($promoEntries as $position => $promoEntry) {
+            if (!is_array($promoEntry)) {
+                throw new InvalidArgumentException('Запись промокода должна быть объектом, позиция ' . $position);
             }
 
             try {
-                $this->promoCodes[$entry['code']] = new PromoCode(
-                    code: trim($entry['code']),
-                    percent: Percent::fromString((string)($entry['percent'] ?? '0')),
-                    dateFrom: new DateTimeImmutable($entry['date_from'] . ' 00:00:00', $moscow),
-                    dateTo: new DateTimeImmutable($entry['date_to'] . ' 23:59:59', $moscow),
-                    minTotal: isset($entry['min_total']) && is_string($entry['min_total'])
-                        ? Money::fromString($entry['min_total'])
-                        : null
+                $code = trim($this->requireString($promoEntry, 'code'));
+                if ($code === '') {
+                    throw new InvalidArgumentException('Код промокода не может быть пустым.');
+                }
+
+                // min_total: null легален (порога нет), поэтому array_key_exists.
+                $minTotal = array_key_exists('min_total', $promoEntry) && $promoEntry['min_total'] !== null
+                    ? Money::fromString($this->requireString($promoEntry, 'min_total'))
+                    : null;
+
+                $this->promoCodes[$code] = new PromoCode(
+                    code: $code,
+                    percent: Percent::fromString($this->requireString($promoEntry, 'percent')),
+                    dateFrom: $this->parseDate($promoEntry, 'date_from'),
+                    dateTo: $this->parseDate($promoEntry, 'date_to')->setTime(23, 59, 59),
+                    minTotal: $minTotal
                 );
-            } catch (\Exception $exception) {
+            } catch (Throwable $exception) {
                 throw new InvalidArgumentException(
-                    'Некорректная запись промокода: ' . $exception->getMessage(),
+                    'Некорректная запись промокода на позиции ' . $position . ': ' . $exception->getMessage(),
                     0,
                     $exception
                 );
             }
         }
+    }
+
+    /**
+     * Разбирает дату в полночь пояса магазина, отвергая несуществующие даты.
+     *
+     * @param array<array-key, mixed> $source запись промокода
+     * @param string $key имя ключа даты
+     *
+     * @return DateTimeImmutable полночь даты в поясе магазина
+     *
+     * @throws InvalidArgumentException если ключ не строка или дата невалидна
+     */
+    private function parseDate(array $source, string $key): DateTimeImmutable
+    {
+        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $this->requireString($source, $key), $this->timezone);
+        $parseErrors = DateTimeImmutable::getLastErrors();
+
+        if ($parsedDate === false || ($parseErrors !== false && ($parseErrors['warning_count'] > 0 || $parseErrors['error_count'] > 0))) {
+            throw new InvalidArgumentException('Дата должна быть валидной строкой Y-m-d: ' . $key);
+        }
+
+        return $parsedDate;
+    }
+
+    /**
+     * Обязательный строковый ключ; null не легален, поэтому isset.
+     *
+     * @param array<array-key, mixed> $source запись промокода
+     * @param string $key имя ключа
+     *
+     * @return string значение ключа
+     *
+     * @throws InvalidArgumentException если ключ отсутствует или не строка
+     */
+    private function requireString(array $source, string $key): string
+    {
+        if (!isset($source[$key]) || !is_string($source[$key])) {
+            throw new InvalidArgumentException('Ключ промокода должен быть строкой: ' . $key);
+        }
+
+        return $source[$key];
     }
 
     /**

@@ -10,18 +10,23 @@ use Dancecolor\Cart\Domain\Catalog\CategoryId;
 use Dancecolor\Cart\Domain\Catalog\LegalEntityId;
 use Dancecolor\Cart\Domain\Catalog\Sku;
 use Dancecolor\Cart\Domain\Contract\CatalogRepository;
+use Dancecolor\Cart\Domain\Discount\CategoryPromotion;
 use Dancecolor\Cart\Domain\Money\Money;
+use Dancecolor\Cart\Domain\Money\Percent;
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
+use JsonException;
+use Throwable;
 
 /**
  * JSON-реализация репозитория каталога.
  *
- * Читает данные из файла catalog.json и преобразует их в доменные объекты.
- * Файл загружается один раз при создании репозитория, чтобы не читать
- * диск при каждом запросе. В тестах можно подменить путь на временный файл.
- *
- * Это инфраструктурный слой, он знает про JSON и файловую систему,
- * но домен остаётся чистым.
+ * Файл читается один раз при создании. Любая некорректная запись —
+ * ошибка конфигурации и падает сразу: отсутствующая цена, число вместо
+ * строки, битая дата не подменяются нулями и пустыми строками.
+ * Часовой пояс приходит из настроек через конструктор, а не зашит в код.
+ * Контракт ошибок один: InvalidArgumentException, битый JSON оборачивается.
  */
 final class JsonCatalogRepository implements CatalogRepository
 {
@@ -31,139 +36,274 @@ final class JsonCatalogRepository implements CatalogRepository
     private array $items = [];
 
     /**
-     * @var \Dancecolor\Cart\Domain\Discount\CategoryPromotion[] акции, индексированные порядком
-     */
-    private array $promotions = [];
-
-    /**
-     * @var Category[] категории, индексированные по ID
+     * @var Category[] категории, индексированные по идентификатору
      */
     private array $categories = [];
 
     /**
-     * Создаёт репозиторий и загружает данные из файла.
-     *
-     * @param string $path путь до файла catalog.json
-     *
-     * @throws InvalidArgumentException если файл не читается или структура неверна
+     * @var CategoryPromotion[] список акций категорий
      */
-    public function __construct(string $path)
+    private array $promotions = [];
+
+    /**
+     * @var DateTimeZone пояс магазина, в нём разбираются даты акций
+     */
+    private DateTimeZone $timezone;
+
+    /**
+     * Создаёт репозиторий: проверяет пояс и загружает файл каталога.
+     *
+     * @param string $path путь до catalog.json
+     * @param string $timezone идентификатор пояса из настроек
+     *
+     * @throws InvalidArgumentException если пояс, файл или структура неверны
+     */
+    public function __construct(string $path, string $timezone)
     {
+        try {
+            $this->timezone = new DateTimeZone($timezone);
+        } catch (Throwable $exception) {
+            throw new InvalidArgumentException('Некорректный часовой пояс каталога: ' . $timezone, 0, $exception);
+        }
+
         $this->load($path);
     }
 
     /**
-     * Читает файл и парсит данные.
+     * Читает файл и разбирает три обязательные секции.
      *
      * @param string $path путь до файла
      *
-     * @throws InvalidArgumentException если файл не читается
-     * @throws \JsonException
+     * @throws InvalidArgumentException если файл не читается или структура неверна
      */
     private function load(string $path): void
     {
-        $content = @file_get_contents($path);
-        if ($content === false) {
+        // is_file + is_readable отсекают отсутствующий путь, каталог вместо файла
+        // и запрещённые права без PHP-warning. Проверка false остаётся на гонку:
+        // файл могут удалить между проверкой и чтением.
+        if (!is_file($path) || !is_readable($path)) {
             throw new InvalidArgumentException('Не удалось прочитать файл каталога: ' . $path);
         }
 
-        $data = json_decode($content, true, 512, JSON_THROW_ON_ERROR);
-        if (!is_array($data)) {
+        $fileContents = file_get_contents($path);
+        if ($fileContents === false) {
+            throw new InvalidArgumentException('Не удалось прочитать файл каталога: ' . $path);
+        }
+
+        try {
+            $parsedCatalog = json_decode($fileContents, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException(
+                'Файл каталога не является валидным JSON: ' . $exception->getMessage(),
+                0,
+                $exception
+            );
+        }
+
+        if (!is_array($parsedCatalog)) {
             throw new InvalidArgumentException('Файл каталога должен содержать JSON-объект.');
         }
 
-        $this->loadCategories($data);
-        $this->loadItems($data);
-        $this->loadPromotions($data);
+        $this->loadCategories($this->requireArray($parsedCatalog, 'categories'));
+        $this->loadItems($this->requireArray($parsedCatalog, 'items'));
+        $this->loadPromotions($this->requireArray($parsedCatalog, 'category_promotions'));
     }
 
     /**
-     * Загружает категории из массива данных.
+     * Разбирает категории. parent_id: null легален (корень), поэтому array_key_exists.
      *
-     * @param array<array-key, mixed> $data разобранный JSON
+     * @param array<array-key, mixed> $categoryEntries секция categories
+     *
+     * @throws InvalidArgumentException если запись не объект или поля неверны
      */
-    private function loadCategories(array $data): void
+    private function loadCategories(array $categoryEntries): void
     {
-        if (!isset($data['categories']) || !is_array($data['categories'])) {
-            return;
-        }
-
-        foreach ($data['categories'] as $categoryData) {
-            if (!is_array($categoryData)) {
-                continue;
+        foreach ($categoryEntries as $position => $categoryEntry) {
+            if (!is_array($categoryEntry)) {
+                throw new InvalidArgumentException('Запись категории должна быть объектом, позиция ' . $position);
             }
 
-            $id = CategoryId::fromString($categoryData['id'] ?? '');
-            $parentId = isset($categoryData['parent_id'])
-                ? CategoryId::fromString($categoryData['parent_id'])
-                : null;
-            $hidden = (bool)($categoryData['hidden'] ?? false);
+            try {
+                $categoryId = CategoryId::fromString($this->requireString($categoryEntry, 'id'));
+                $parentId = array_key_exists('parent_id', $categoryEntry) && $categoryEntry['parent_id'] !== null
+                    ? CategoryId::fromString($this->requireString($categoryEntry, 'parent_id'))
+                    : null;
+                $hidden = array_key_exists('hidden', $categoryEntry)
+                    ? $this->requireBool($categoryEntry, 'hidden')
+                    : false;
 
-            $category = new Category($id, $parentId, $hidden);
-            $this->categories[$category->id->value] = $category;
+                $category = new Category($categoryId, $parentId, $hidden);
+                $this->categories[$category->id->value] = $category;
+            } catch (Throwable $exception) {
+                throw new InvalidArgumentException(
+                    'Некорректная запись категории на позиции ' . $position . ': ' . $exception->getMessage(),
+                    0,
+                    $exception
+                );
+            }
         }
     }
 
     /**
-     * Загружает товары из массива данных.
+     * Разбирает товары. Цена обязательна и только строкой: число в JSON
+     * и отсутствующий ключ — ошибка, а не нулевая цена.
      *
-     * @param array<array-key, mixed> $data разобранный JSON
+     * @param array<array-key, mixed> $catalogEntries секция items
+     *
+     * @throws InvalidArgumentException если запись не объект или поля неверны
      */
-    private function loadItems(array $data): void
+    private function loadItems(array $catalogEntries): void
     {
-        if (!isset($data['items']) || !is_array($data['items'])) {
-            return;
-        }
-
-        foreach ($data['items'] as $itemData) {
-            if (!is_array($itemData)) {
-                continue;
+        foreach ($catalogEntries as $position => $catalogEntry) {
+            if (!is_array($catalogEntry)) {
+                throw new InvalidArgumentException('Запись товара должна быть объектом, позиция ' . $position);
             }
 
-            $sku = Sku::fromString($itemData['sku'] ?? '');
-            $title = (string)($itemData['title'] ?? '');
-            $price = Money::fromString((string)($itemData['price'] ?? '0'));
-            $legalEntityId = LegalEntityId::fromString($itemData['legal_entity_id'] ?? '');
-            $isGift = (bool)($itemData['is_gift'] ?? false);
-
-            $categoryIds = [];
-            if (isset($itemData['category_ids']) && is_array($itemData['category_ids'])) {
-                foreach ($itemData['category_ids'] as $categoryId) {
-                    $categoryIds[] = CategoryId::fromString((string)$categoryId);
+            try {
+                $title = $this->requireString($catalogEntry, 'title');
+                if (trim($title) === '') {
+                    throw new InvalidArgumentException('Название товара не может быть пустым.');
                 }
-            }
 
-            $item = new CatalogItem($sku, $title, $price, $legalEntityId, $categoryIds, $isGift);
-            $this->items[$item->sku->value] = $item;
+                $categoryIds = [];
+                foreach ($this->requireArray($catalogEntry, 'category_ids') as $categoryIdValue) {
+                    if (!is_string($categoryIdValue)) {
+                        throw new InvalidArgumentException('Идентификатор категории товара должен быть строкой.');
+                    }
+                    $categoryIds[] = CategoryId::fromString($categoryIdValue);
+                }
+
+                $catalogItem = new CatalogItem(
+                    Sku::fromString($this->requireString($catalogEntry, 'sku')),
+                    $title,
+                    Money::fromString($this->requireString($catalogEntry, 'price')),
+                    LegalEntityId::fromString($this->requireString($catalogEntry, 'legal_entity_id')),
+                    $categoryIds,
+                    array_key_exists('is_gift', $catalogEntry) ? $this->requireBool($catalogEntry, 'is_gift') : false
+                );
+                $this->items[$catalogItem->sku->value] = $catalogItem;
+            } catch (Throwable $exception) {
+                throw new InvalidArgumentException(
+                    'Некорректная запись товара на позиции ' . $position . ': ' . $exception->getMessage(),
+                    0,
+                    $exception
+                );
+            }
         }
     }
 
     /**
-     * Загружает акции категорий из массива данных.
+     * Разбирает акции категорий. Даты обязательны, формат Y-m-d,
+     * несуществующие даты (2026-02-30) отвергаются, а не перекатываются.
      *
-     * @param array<array-key, mixed> $parsedCatalog разобранный JSON
-     * @throws \Exception
+     * @param array<array-key, mixed> $promotionEntries секция category_promotions
+     *
+     * @throws InvalidArgumentException если запись не объект или поля неверны
      */
-    private function loadPromotions(array $parsedCatalog): void
+    private function loadPromotions(array $promotionEntries): void
     {
-        if (!isset($parsedCatalog['category_promotions']) || !is_array($parsedCatalog['category_promotions'])) {
-            return;
-        }
-
-        $moscow = new \DateTimeZone('Europe/Moscow');
-
-        foreach ($parsedCatalog['category_promotions'] as $promotionEntry) {
+        foreach ($promotionEntries as $position => $promotionEntry) {
             if (!is_array($promotionEntry)) {
-                continue;
+                throw new InvalidArgumentException('Запись акции должна быть объектом, позиция ' . $position);
             }
 
-            $this->promotions[] = new \Dancecolor\Cart\Domain\Discount\CategoryPromotion(
-                categoryId: CategoryId::fromString($promotionEntry['category_id'] ?? ''),
-                percent: \Dancecolor\Cart\Domain\Money\Percent::fromString((string)($promotionEntry['percent'] ?? '0')),
-                dateFrom: new \DateTimeImmutable($promotionEntry['date_from'] . ' 00:00:00', $moscow),
-                dateTo: new \DateTimeImmutable($promotionEntry['date_to'] . ' 23:59:59', $moscow)
-            );
+            try {
+                $dateTo = $this->parseDate($promotionEntry, 'date_to')->setTime(23, 59, 59);
+
+                $this->promotions[] = new CategoryPromotion(
+                    CategoryId::fromString($this->requireString($promotionEntry, 'category_id')),
+                    Percent::fromString($this->requireString($promotionEntry, 'percent')),
+                    $this->parseDate($promotionEntry, 'date_from'),
+                    $dateTo
+                );
+            } catch (Throwable $exception) {
+                throw new InvalidArgumentException(
+                    'Некорректная запись акции на позиции ' . $position . ': ' . $exception->getMessage(),
+                    0,
+                    $exception
+                );
+            }
         }
+    }
+
+    /**
+     * Разбирает дату в полночь заданного пояса. Символ ! сбрасывает время,
+     * getLastErrors отсекает переполнения вроде 13-го месяца.
+     *
+     * @param array<array-key, mixed> $source запись акции
+     * @param string $key имя ключа даты
+     *
+     * @return DateTimeImmutable полночь даты в поясе магазина
+     *
+     * @throws InvalidArgumentException если ключ не строка или дата невалидна
+     */
+    private function parseDate(array $source, string $key): DateTimeImmutable
+    {
+        $parsedDate = DateTimeImmutable::createFromFormat('!Y-m-d', $this->requireString($source, $key), $this->timezone);
+        $parseErrors = DateTimeImmutable::getLastErrors();
+
+        if ($parsedDate === false || ($parseErrors !== false && ($parseErrors['warning_count'] > 0 || $parseErrors['error_count'] > 0))) {
+            throw new InvalidArgumentException('Дата должна быть валидной строкой Y-m-d: ' . $key);
+        }
+
+        return $parsedDate;
+    }
+
+    /**
+     * Обязательный строковый ключ. null здесь не легален, поэтому isset.
+     *
+     * @param array<array-key, mixed> $source разобранный объект
+     * @param string $key имя ключа
+     *
+     * @return string значение ключа
+     *
+     * @throws InvalidArgumentException если ключ отсутствует или не строка
+     */
+    private function requireString(array $source, string $key): string
+    {
+        if (!isset($source[$key]) || !is_string($source[$key])) {
+            throw new InvalidArgumentException('Ключ каталога должен быть строкой: ' . $key);
+        }
+
+        return $source[$key];
+    }
+
+    /**
+     * Обязательный ключ-объект (или список записей).
+     *
+     * @param array<array-key, mixed> $source разобранный объект
+     * @param string $key имя ключа
+     *
+     * @return array<array-key, mixed> вложенный массив
+     *
+     * @throws InvalidArgumentException если ключ отсутствует или не массив
+     */
+    private function requireArray(array $source, string $key): array
+    {
+        if (!isset($source[$key]) || !is_array($source[$key])) {
+            throw new InvalidArgumentException('Ключ каталога должен быть массивом: ' . $key);
+        }
+
+        return $source[$key];
+    }
+
+    /**
+     * Обязательный булев ключ, строки "true"/"1" не приводятся молча.
+     *
+     * @param array<array-key, mixed> $source разобранный объект
+     * @param string $key имя ключа
+     *
+     * @return bool значение ключа
+     *
+     * @throws InvalidArgumentException если ключ не булев
+     */
+    private function requireBool(array $source, string $key): bool
+    {
+        if (!isset($source[$key]) || !is_bool($source[$key])) {
+            throw new InvalidArgumentException('Ключ каталога должен быть булевым: ' . $key);
+        }
+
+        return $source[$key];
     }
 
     /**
@@ -201,9 +341,9 @@ final class JsonCatalogRepository implements CatalogRepository
     }
 
     /**
-     * Возвращает все акции категорий каталога.
+     * Возвращает все акции категорий.
      *
-     * @return \Dancecolor\Cart\Domain\Discount\CategoryPromotion[] список акций
+     * @return CategoryPromotion[] список акций
      */
     public function findAllPromotions(): array
     {

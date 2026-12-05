@@ -4,22 +4,24 @@ declare(strict_types=1);
 
 namespace Dancecolor\Cart\Tests\Unit;
 
+use Dancecolor\Cart\Domain\Money\Money;
 use Dancecolor\Cart\Infrastructure\PromoCode\JsonPromoCodeRepository;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Проверяет JSON-реализацию репозитория промокодов.
+ * Проверяет JSON-репозиторий промокодов.
  *
- * Тесты создают временный JSON-файл с тестовыми данными,
- * загружают его в репозиторий и проверяют корректность чтения.
+ * Регрессии: код с пробелами находится по очищенному коду (индекс и VO
+ * нормализуются одинаково), отсутствующий процент падает, а не становится
+ * нулём, min_total null остаётся семантическим null.
  */
 final class JsonPromoCodeRepositoryTest extends TestCase
 {
     /**
-     * @var string путь до временного файла
+     * @var string путь до временного файла промокодов
      */
-    private string $path = '';
+    private string $path;
 
     /**
      * Создаёт временный файл под промокоды.
@@ -39,7 +41,7 @@ final class JsonPromoCodeRepositoryTest extends TestCase
      */
     protected function tearDown(): void
     {
-        if ($this->path !== '' && is_file($this->path)) {
+        if (isset($this->path) && is_file($this->path)) {
             unlink($this->path);
         }
     }
@@ -51,63 +53,103 @@ final class JsonPromoCodeRepositoryTest extends TestCase
     {
         $this->writePromoCodes('[{"code":"WINTER10","percent":"10","date_from":"2026-12-01","date_to":"2026-12-31","min_total":null}]');
 
-        $repository = new JsonPromoCodeRepository($this->path);
-        $promoCode = $repository->findByCode('WINTER10');
+        $promoCode = $this->repository()->findByCode('WINTER10');
+
+        self::assertNotNull($promoCode);
+        self::assertSame('WINTER10', $promoCode->code);
+        self::assertNull($promoCode->minTotal);
+    }
+
+    /**
+     * Регрессия: запись с пробелами по краям находится по очищенному коду.
+     */
+    public function testWhitespaceCodeIsNormalizedForLookup(): void
+    {
+        $this->writePromoCodes('[{"code":"  WINTER10  ","percent":"10","date_from":"2026-12-01","date_to":"2026-12-31","min_total":null}]');
+
+        $promoCode = $this->repository()->findByCode('WINTER10');
 
         self::assertNotNull($promoCode);
         self::assertSame('WINTER10', $promoCode->code);
     }
 
     /**
-     * Возвращает null для несуществующего кода.
+     * Несуществующий код — null, это семантика поиска.
      */
     public function testReturnsNullForMissingCode(): void
     {
         $this->writePromoCodes('[]');
 
-        $repository = new JsonPromoCodeRepository($this->path);
-        $promoCode = $repository->findByCode('NONEXISTENT');
-
-        self::assertNull($promoCode);
+        self::assertNull($this->repository()->findByCode('NONEXISTENT'));
     }
 
     /**
-     * Загружает промокод с минимальной суммой.
+     * Минимальная сумма читается как Money.
      */
     public function testLoadsPromoCodeWithMinTotal(): void
     {
         $this->writePromoCodes('[{"code":"BIG15","percent":"15","date_from":"2026-12-01","date_to":"2026-12-31","min_total":"5000"}]');
 
-        $repository = new JsonPromoCodeRepository($this->path);
-        $promoCode = $repository->findByCode('BIG15');
+        $minTotal = $this->repository()->findByCode('BIG15')?->minTotal;
 
-        self::assertNotNull($promoCode);
-        self::assertInstanceOf(\Dancecolor\Cart\Domain\Money\Money::class, $promoCode->minTotal);
-        self::assertTrue($promoCode->minTotal->equals(\Dancecolor\Cart\Domain\Money\Money::fromString('5000')));
+        self::assertNotNull($minTotal);
+        self::assertTrue($minTotal->equals(Money::fromString('5000')));
     }
 
     /**
-     * Загружает промокод без минимальной суммы.
+     * Регрессия: отсутствующий процент — ошибка конфигурации, не ноль.
      */
-    public function testLoadsPromoCodeWithoutMinTotal(): void
+    public function testMissingPercentIsRejected(): void
     {
-        $this->writePromoCodes('[{"code":"WINTER10","percent":"10","date_from":"2026-12-01","date_to":"2026-12-31","min_total":null}]');
+        $this->writePromoCodes('[{"code":"BIG15","date_from":"2026-12-01","date_to":"2026-12-31","min_total":null}]');
 
-        $repository = new JsonPromoCodeRepository($this->path);
-        $promoCode = $repository->findByCode('WINTER10');
+        $this->expectException(InvalidArgumentException::class);
 
-        self::assertNotNull($promoCode);
-        self::assertNull($promoCode->minTotal);
+        $this->repository();
     }
 
     /**
-     * Падает при недоступном файле.
+     * Регрессия: отсутствующий код падает, а не индексируется пустой строкой.
+     */
+    public function testMissingCodeIsRejected(): void
+    {
+        $this->writePromoCodes('[{"percent":"10","date_from":"2026-12-01","date_to":"2026-12-31","min_total":null}]');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->repository();
+    }
+
+    /**
+     * Регрессия: битый JSON — InvalidArgumentException, а не голый JsonException.
+     */
+    public function testMalformedJsonIsRejected(): void
+    {
+        $this->writePromoCodes('{invalid');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->repository();
+    }
+
+    /**
+     * Недоступный файл — ошибка конфигурации.
      */
     public function testThrowsOnUnreadableFile(): void
     {
         $this->expectException(InvalidArgumentException::class);
 
-        new JsonPromoCodeRepository('/nonexistent/path/promocodes.json');
+        new JsonPromoCodeRepository('/nonexistent/path/promocodes.json', 'Europe/Moscow');
+    }
+
+    /**
+     * Собирает репозиторий с поясом магазина.
+     *
+     * @return JsonPromoCodeRepository репозиторий над временным файлом
+     */
+    private function repository(): JsonPromoCodeRepository
+    {
+        return new JsonPromoCodeRepository($this->path, 'Europe/Moscow');
     }
 
     /**

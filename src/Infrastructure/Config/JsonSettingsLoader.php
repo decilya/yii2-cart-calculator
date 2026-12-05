@@ -6,6 +6,7 @@ namespace Dancecolor\Cart\Infrastructure\Config;
 
 use Dancecolor\Cart\Domain\Config\Settings;
 use InvalidArgumentException;
+use JsonException;
 
 /**
  * Загружает настройки из JSON-файла и собирает из них Settings.
@@ -17,6 +18,7 @@ use InvalidArgumentException;
  * сразу на старте. Проверка идёт через isset: null не является
  * валидным значением настройки, поэтому различать "нет ключа" и
  * "ключ равен null" не нужно.
+ * Контракт ошибок один: InvalidArgumentException, битый JSON оборачивается.
  */
 final class JsonSettingsLoader
 {
@@ -31,12 +33,27 @@ final class JsonSettingsLoader
      */
     public function load(string $path): Settings
     {
+        // is_file + is_readable отсекают отсутствующий путь, каталог вместо файла
+        // и запрещённые права без PHP-warning. Проверка false остаётся на гонку.
+        if (!is_file($path) || !is_readable($path)) {
+            throw new InvalidArgumentException('Не удалось прочитать файл настроек: ' . $path);
+        }
+
         $fileContents = file_get_contents($path);
         if ($fileContents === false) {
             throw new InvalidArgumentException('Не удалось прочитать файл настроек: ' . $path);
         }
 
-        $parsedSettings = json_decode($fileContents, true, 512, JSON_THROW_ON_ERROR);
+        try {
+            $parsedSettings = json_decode($fileContents, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException(
+                'Файл настроек не является валидным JSON: ' . $exception->getMessage(),
+                0,
+                $exception
+            );
+        }
+
         if (!is_array($parsedSettings)) {
             throw new InvalidArgumentException('Файл настроек должен содержать JSON-объект.');
         }

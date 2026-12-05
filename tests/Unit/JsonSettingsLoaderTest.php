@@ -20,7 +20,7 @@ final class JsonSettingsLoaderTest extends TestCase
     /**
      * @var string путь до временного файла настроек
      */
-    private string $path = '';
+    private string $path;
 
     /**
      * Создаёт временный файл под настройки.
@@ -40,7 +40,7 @@ final class JsonSettingsLoaderTest extends TestCase
      */
     protected function tearDown(): void
     {
-        if ($this->path !== '' && is_file($this->path)) {
+        if (isset($this->path) && is_file($this->path)) {
             unlink($this->path);
         }
     }
@@ -77,6 +77,18 @@ final class JsonSettingsLoaderTest extends TestCase
     public function testNumericValueIsRejected(): void
     {
         $this->writeSettings('{"registered_discount_percent":5,"gift_threshold":"5000","free_delivery_threshold":"5000","gift_sku":"SHAKER-01","delivery":{"standard":"390","express":"790"},"timezone":"Europe/Moscow"}');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        (new JsonSettingsLoader())->load($this->path);
+    }
+
+    /**
+     * Регрессия: битый JSON — InvalidArgumentException, а не голый JsonException.
+     */
+    public function testMalformedJsonIsRejected(): void
+    {
+        $this->writeSettings('{invalid');
 
         $this->expectException(InvalidArgumentException::class);
 
