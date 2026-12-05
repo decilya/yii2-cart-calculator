@@ -11,6 +11,8 @@ use Psr\Clock\ClockInterface;
 use Yii;
 use yii\base\Application;
 use yii\base\BootstrapInterface;
+use Dancecolor\Cart\Domain\Contract\PromoCodeRepository;
+use Dancecolor\Cart\Infrastructure\PromoCode\JsonPromoCodeRepository;
 
 /**
  * Место сборки зависимостей: единственное место, где интерфейсы
@@ -57,6 +59,10 @@ final class DomainBootstrap implements BootstrapInterface
             $settings = $container->get(Settings::class);
 
             return new SystemClock($settings->timezone);
+        });
+
+        $container->set(PromoCodeRepository::class, static function () use ($root): PromoCodeRepository {
+            return new JsonPromoCodeRepository($root . '/data/promocodes.json');
         });
     }
 }

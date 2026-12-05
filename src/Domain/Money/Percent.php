@@ -67,4 +67,20 @@ final class Percent
     {
         return new self($value);
     }
+
+    /**
+     * Сравнивает два процента.
+     *
+     * Сравнение идёт по нормализованным значениям: обрезка
+     * выполнена один раз в конструкторе, поэтому здесь достаточно
+     * равенства строк.
+     *
+     * @param self $other процент для сравнения
+     *
+     * @return bool true, если проценты одинаковые
+     */
+    public function equals(self $other): bool
+    {
+        return $this->value === $other->value;
+    }
 }
