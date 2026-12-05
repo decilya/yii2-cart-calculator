@@ -16,9 +16,8 @@ use PHPUnit\Framework\TestCase;
  * Сравнения идут по нормализованному полю amount, а не через assertTrue:
  * при падении теста видно ожидаемое и полученное значение.
  * Часть тестов - регрессии на баги, найденные при ревью:
- * процент "100.001", сумма "0.0000001", двойное округление.
- * Магических бизнес-чисел здесь нет: пороговые значения живут в настройках
- * и проверяются тестами политик, а не тестом чистого Money.
+ * процент "100.001", сумма "0.0000001", двойное округление,
+ * строковое сравнение процентов "10" и "10.0".
  */
 final class MoneyTest extends TestCase
 {
@@ -64,6 +63,20 @@ final class MoneyTest extends TestCase
     }
 
     /**
+     * Дробная строка округляется один раз, без промежуточного округления.
+     *
+     * 999 со скидкой 7.5% даёт 924.075, итог строки - 924.
+     */
+    public function testSingleRoundingOnFractionalLine(): void
+    {
+        $base = Money::fromString('999');
+        $discount = $base->multiplyByPercent(Percent::fromString('7.5'));
+        $lineTotal = (new HalfUpToRuble())->round($base->subtract($discount));
+
+        self::assertSame(Money::fromString('924')->amount, $lineTotal->amount);
+    }
+
+    /**
      * Округление половины вверх на граничных значениях.
      */
     public function testRoundHalfUpToRuble(): void
@@ -76,17 +89,19 @@ final class MoneyTest extends TestCase
     }
 
     /**
-     * Сравнение больше либо равно на равенстве и по обе стороны от него.
+     * Сравнение больше либо равно на границе порога и по обе стороны.
      *
-     * Десятичный кейс 100.01 проверяет сравнение не только целых рублей.
+     * Десятичные кейсы 5000.01 и 4999.99 проверяют сравнение не только
+     * целых рублей: младшие знаки не должны теряться при сравнении.
      */
-    public function testGreaterThanOrEqualComparesAmounts(): void
+    public function testGreaterThanOrEqualOnThreshold(): void
     {
-        $hundred = Money::fromString('100');
+        $threshold = Money::fromString('5000');
 
-        self::assertTrue(Money::fromString('100')->greaterThanOrEqual($hundred));
-        self::assertTrue(Money::fromString('100.01')->greaterThanOrEqual($hundred));
-        self::assertFalse(Money::fromString('99.99')->greaterThanOrEqual($hundred));
+        self::assertTrue(Money::fromString('5000')->greaterThanOrEqual($threshold));
+        self::assertTrue(Money::fromString('5000.01')->greaterThanOrEqual($threshold));
+        self::assertTrue(Money::fromString('5001')->greaterThanOrEqual($threshold));
+        self::assertFalse(Money::fromString('4999.99')->greaterThanOrEqual($threshold));
     }
 
     /**
@@ -135,6 +150,18 @@ final class MoneyTest extends TestCase
         $this->expectException(LogicException::class);
 
         Percent::fromString('-1');
+    }
+
+    /**
+     * Регрессия: проценты сравниваются численно, а не строкой.
+     *
+     * "10" и "10.0" - один процент; значение внутри нормализовано.
+     */
+    public function testPercentEqualsComparesNumerically(): void
+    {
+        self::assertTrue(Percent::fromString('10')->equals(Percent::fromString('10.0')));
+        self::assertFalse(Percent::fromString('10')->equals(Percent::fromString('10.5')));
+        self::assertSame('10.000000', Percent::fromString('10')->value);
     }
 
     /**
