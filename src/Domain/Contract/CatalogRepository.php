@@ -41,6 +41,7 @@ interface CatalogRepository
      */
     public function findAllCategories(): array;
 
+
     /**
      * Ищет категорию по идентификатору.
      *
@@ -51,4 +52,14 @@ interface CatalogRepository
      * @return ?Category категория или null, если не найдена
      */
     public function findCategoryById(CategoryId $id): ?Category;
+
+    /**
+     * Возвращает все акции категорий каталога.
+     *
+     * Акции нужны политике скидок для выбора применимой. Репозиторий
+     * отдаёт плоский список, привязку к дереву категорий делает домен.
+     *
+     * @return \Dancecolor\Cart\Domain\Discount\CategoryPromotion[] список акций
+     */
+    public function findAllPromotions(): array;
 }

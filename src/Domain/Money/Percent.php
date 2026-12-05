@@ -83,4 +83,20 @@ final class Percent
     {
         return $this->value === $other->value;
     }
+
+    /**
+     * Сравнивает два процента: больше ли этот, чем другой.
+     *
+     * Сравнение идёт по нормализованным значениям через bcmath,
+     * потому что проценты хранятся десятичной строкой и лексикографическое
+     * сравнение строк дало бы неверный порядок (девять больше десяти).
+     *
+     * @param self $other процент для сравнения
+     *
+     * @return bool true, если этот процент строго больше другого
+     */
+    public function greaterThan(self $other): bool
+    {
+        return bccomp(num1: $this->value, num2: $other->value, scale: 6) === 1;
+    }
 }

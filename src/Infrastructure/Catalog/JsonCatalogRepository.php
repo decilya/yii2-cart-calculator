@@ -31,6 +31,11 @@ final class JsonCatalogRepository implements CatalogRepository
     private array $items = [];
 
     /**
+     * @var \Dancecolor\Cart\Domain\Discount\CategoryPromotion[] акции, индексированные порядком
+     */
+    private array $promotions = [];
+
+    /**
      * @var Category[] категории, индексированные по ID
      */
     private array $categories = [];
@@ -53,6 +58,7 @@ final class JsonCatalogRepository implements CatalogRepository
      * @param string $path путь до файла
      *
      * @throws InvalidArgumentException если файл не читается
+     * @throws \JsonException
      */
     private function load(string $path): void
     {
@@ -68,6 +74,7 @@ final class JsonCatalogRepository implements CatalogRepository
 
         $this->loadCategories($data);
         $this->loadItems($data);
+        $this->loadPromotions($data);
     }
 
     /**
@@ -132,6 +139,34 @@ final class JsonCatalogRepository implements CatalogRepository
     }
 
     /**
+     * Загружает акции категорий из массива данных.
+     *
+     * @param array<array-key, mixed> $parsedCatalog разобранный JSON
+     * @throws \Exception
+     */
+    private function loadPromotions(array $parsedCatalog): void
+    {
+        if (!isset($parsedCatalog['category_promotions']) || !is_array($parsedCatalog['category_promotions'])) {
+            return;
+        }
+
+        $moscow = new \DateTimeZone('Europe/Moscow');
+
+        foreach ($parsedCatalog['category_promotions'] as $promotionEntry) {
+            if (!is_array($promotionEntry)) {
+                continue;
+            }
+
+            $this->promotions[] = new \Dancecolor\Cart\Domain\Discount\CategoryPromotion(
+                categoryId: CategoryId::fromString($promotionEntry['category_id'] ?? ''),
+                percent: \Dancecolor\Cart\Domain\Money\Percent::fromString((string)($promotionEntry['percent'] ?? '0')),
+                dateFrom: new \DateTimeImmutable($promotionEntry['date_from'] . ' 00:00:00', $moscow),
+                dateTo: new \DateTimeImmutable($promotionEntry['date_to'] . ' 23:59:59', $moscow)
+            );
+        }
+    }
+
+    /**
      * Ищет товар по артикулу.
      *
      * @param Sku $sku артикул товара
@@ -163,5 +198,15 @@ final class JsonCatalogRepository implements CatalogRepository
     public function findCategoryById(CategoryId $id): ?Category
     {
         return $this->categories[$id->value] ?? null;
+    }
+
+    /**
+     * Возвращает все акции категорий каталога.
+     *
+     * @return \Dancecolor\Cart\Domain\Discount\CategoryPromotion[] список акций
+     */
+    public function findAllPromotions(): array
+    {
+        return $this->promotions;
     }
 }

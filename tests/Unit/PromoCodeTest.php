@@ -24,6 +24,9 @@ final class PromoCodeTest extends TestCase
 {
     private DateTimeZone $moscow;
 
+    /**
+     * Инициализирует часовой пояс Москвы для тестов.
+     */
     protected function setUp(): void
     {
         $this->moscow = new DateTimeZone('Europe/Moscow');
