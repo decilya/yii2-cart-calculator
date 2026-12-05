@@ -1,0 +1,49 @@
+.NOTPARALLEL:
+.PHONY: env up down build logs shell composer-install test stan cs-fix smoke init check
+
+COMPOSE = docker compose
+APP = $(COMPOSE) run --rm app
+
+# .env создаётся из образца, ключ куки генерируется случайно.
+# Цель нужна, чтобы проект поднимался на чистом клоне репозитория.
+env:
+	@if [ ! -f .env ]; then \
+		cp .env.example .env; \
+		key=$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'); \
+		printf 'COOKIE_VALIDATION_KEY=%s\n' "$$key" >> .env; \
+		echo ".env создан"; \
+	fi
+
+up: env
+	$(COMPOSE) up -d --build
+
+down:
+	$(COMPOSE) down
+
+build: env
+	$(COMPOSE) build
+
+logs:
+	$(COMPOSE) logs -f
+
+shell: env
+	$(COMPOSE) exec app sh
+
+composer-install: env
+	$(APP) composer install
+
+test: env
+	$(APP) vendor/bin/phpunit
+
+stan: env
+	$(APP) vendor/bin/phpstan analyse
+
+cs-fix: env
+	$(APP) vendor/bin/php-cs-fixer fix
+
+smoke:
+	curl -sS http://localhost:8080/api/v1/health
+
+init: up composer-install test smoke
+
+check: test stan

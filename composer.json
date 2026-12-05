@@ -1,0 +1,45 @@
+{
+    "name": "dancecolor/cart-test",
+    "description": "Расчёт корзины интернет-магазина спортивного питания и мерча. Тестовое задание.",
+    "type": "project",
+    "license": "proprietary",
+    "minimum-stability": "stable",
+    "require": {
+        "php": ">=8.2",
+        "ext-bcmath": "*",
+        "ext-mbstring": "*",
+        "yiisoft/yii2": "~2.0.51",
+        "psr/clock": "^1.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5",
+        "phpstan/phpstan": "^1.12",
+        "friendsofphp/php-cs-fixer": "^3.64"
+    },
+    "repositories": [
+        {
+            "type": "composer",
+            "url": "https://asset-packagist.org"
+        }
+    ],
+    "autoload": {
+        "psr-4": {
+            "Dancecolor\\Cart\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Dancecolor\\Cart\\Tests\\": "tests/"
+        }
+    },
+    "config": {
+        "allow-plugins": {
+            "yiisoft/yii2-composer": true
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "stan": "phpstan analyse",
+        "cs-fix": "php-cs-fixer fix"
+    }
+}

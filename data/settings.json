@@ -1,0 +1,11 @@
+{
+    "registered_discount_percent": "5",
+    "gift_threshold": "5000",
+    "free_delivery_threshold": "5000",
+    "gift_sku": "SHAKER-01",
+    "delivery": {
+        "standard": "390",
+        "express": "790"
+    },
+    "timezone": "Europe/Moscow"
+}

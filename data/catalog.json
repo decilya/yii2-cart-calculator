@@ -1,0 +1,26 @@
+{
+    "legal_entities": [
+        {"id": "nutrition", "title": "ООО Спортпит"},
+        {"id": "merch", "title": "ООО Мерч"}
+    ],
+    "categories": [
+        {"id": "nutrition", "parent_id": null, "hidden": false},
+        {"id": "protein", "parent_id": "nutrition", "hidden": false},
+        {"id": "vitamins", "parent_id": "nutrition", "hidden": true},
+        {"id": "merch", "parent_id": null, "hidden": false},
+        {"id": "clothes", "parent_id": "merch", "hidden": false}
+    ],
+    "category_promotions": [
+        {"category_id": "nutrition", "percent": "10", "date_from": "2026-12-01", "date_to": "2026-12-31"},
+        {"category_id": "clothes", "percent": "20", "date_from": "2026-12-01", "date_to": "2026-12-31"},
+        {"category_id": "vitamins", "percent": "30", "date_from": "2026-12-01", "date_to": "2026-12-31"}
+    ],
+    "items": [
+        {"sku": "WHEY-1KG", "title": "Сывороточный протеин, 1 кг", "price": "2490", "legal_entity_id": "nutrition", "category_ids": ["protein"]},
+        {"sku": "CREATINE-300", "title": "Креатин моногидрат, 300 г", "price": "990", "legal_entity_id": "nutrition", "category_ids": ["nutrition"]},
+        {"sku": "VIT-C-60", "title": "Витамин C, 60 капсул", "price": "590", "legal_entity_id": "nutrition", "category_ids": ["vitamins"]},
+        {"sku": "TSHIRT-M", "title": "Футболка Dancecolor, M", "price": "1490", "legal_entity_id": "merch", "category_ids": ["clothes"]},
+        {"sku": "CAP-01", "title": "Кепка Dancecolor", "price": "890", "legal_entity_id": "merch", "category_ids": ["merch"]},
+        {"sku": "SHAKER-01", "title": "Шейкер Dancecolor", "price": "390", "legal_entity_id": "merch", "category_ids": ["merch"], "is_gift": true}
+    ]
+}
