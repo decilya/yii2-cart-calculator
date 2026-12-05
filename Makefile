@@ -36,7 +36,7 @@ test: env
 	$(APP) vendor/bin/phpunit
 
 stan: env
-	$(APP) vendor/bin/phpstan analyse
+	$(APP) vendor/bin/phpstan analyse --memory-limit=512M
 
 cs-fix: env
 	$(APP) vendor/bin/php-cs-fixer fix

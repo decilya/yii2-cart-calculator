@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Dancecolor\Cart\Http\Bootstrap;
 
+use Dancecolor\Cart\Domain\Cart\CartCalculator;
 use Dancecolor\Cart\Domain\Config\Settings;
 use Dancecolor\Cart\Domain\Contract\CatalogRepository;
 use Dancecolor\Cart\Domain\Contract\DiscountResolver;
 use Dancecolor\Cart\Domain\Contract\PromoCodeRepository;
 use Dancecolor\Cart\Domain\Discount\CategoryDiscountResolver;
+use Dancecolor\Cart\Domain\Money\HalfUpToRuble;
+use Dancecolor\Cart\Domain\Money\RoundingPolicy;
 use Dancecolor\Cart\Infrastructure\Catalog\JsonCatalogRepository;
 use Dancecolor\Cart\Infrastructure\Clock\SystemClock;
 use Dancecolor\Cart\Infrastructure\Config\JsonSettingsLoader;
@@ -68,6 +71,10 @@ final class DomainBootstrap implements BootstrapInterface
             return new JsonPromoCodeRepository($root . '/data/promocodes.json', $settings->timezone);
         });
 
+        // Политика округления одна на весь проект: half-up до рубля.
+        // Строка класса вместо фабрики — контейнер Yii создаёт её сам.
+        $container->set(RoundingPolicy::class, HalfUpToRuble::class);
+
         $container->set(DiscountResolver::class, static function () use ($container): DiscountResolver {
             /** @var CatalogRepository $catalogRepository */
             $catalogRepository = $container->get(CatalogRepository::class);
@@ -75,6 +82,30 @@ final class DomainBootstrap implements BootstrapInterface
             $clock = $container->get(ClockInterface::class);
 
             return new CategoryDiscountResolver($catalogRepository, $clock);
+        });
+
+        $container->set(CartCalculator::class, static function () use ($container): CartCalculator {
+            /** @var CatalogRepository $catalogRepository */
+            $catalogRepository = $container->get(CatalogRepository::class);
+            /** @var PromoCodeRepository $promoCodeRepository */
+            $promoCodeRepository = $container->get(PromoCodeRepository::class);
+            /** @var Settings $settings */
+            $settings = $container->get(Settings::class);
+            /** @var DiscountResolver $discountResolver */
+            $discountResolver = $container->get(DiscountResolver::class);
+            /** @var RoundingPolicy $roundingPolicy */
+            $roundingPolicy = $container->get(RoundingPolicy::class);
+            /** @var ClockInterface $clock */
+            $clock = $container->get(ClockInterface::class);
+
+            return new CartCalculator(
+                $catalogRepository,
+                $promoCodeRepository,
+                $settings,
+                $discountResolver,
+                $roundingPolicy,
+                $clock
+            );
         });
     }
 }

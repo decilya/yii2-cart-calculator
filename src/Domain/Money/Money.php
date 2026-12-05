@@ -170,6 +170,18 @@ final class Money
     }
 
     /**
+     * Сравнение строго больше, для тай-брейка платежей и поиска максимума.
+     *
+     * @param self $other сумма для сравнения
+     *
+     * @return bool true, если текущая сумма строго больше другой
+     */
+    public function greaterThan(self $other): bool
+    {
+        return bccomp(num1: $this->amount, num2: $other->amount, scale: self::SCALE) === 1;
+    }
+
+    /**
      * Сравнение больше либо равно, для проверки порогов.
      *
      * @param self $other сумма для сравнения

@@ -14,14 +14,19 @@ use Dancecolor\Cart\Domain\Discount\CategoryPromotion;
 /**
  * Дубль репозитория каталога для доменных тестов.
  *
- * Хранит переданные категории и акции в памяти. Нужен, чтобы политика
- * скидок тестировалась без JSON и файловой системы: домен не должен
- * зависеть от инфраструктуры даже в тестах.
+ * Хранит переданные товары, категории и акции в памяти. Нужен, чтобы
+ * политики и калькулятор тестировались без JSON и файловой системы:
+ * домен не должен зависеть от инфраструктуры даже в тестах.
  */
 final class FakeCatalogRepository implements CatalogRepository
 {
     /**
-     * @var Category[] категории, переданные в конструктор
+     * @var CatalogItem[] товары, индексированные по артикулу
+     */
+    private array $items;
+
+    /**
+     * @var Category[] категории, индексированные по идентификатору
      */
     private array $categories;
 
@@ -31,27 +36,33 @@ final class FakeCatalogRepository implements CatalogRepository
     private array $promotions;
 
     /**
-     * Запоминает категории и акции для ответов методов поиска.
+     * Запоминает каталог для ответов методов поиска.
      *
-     * @param Category[] $categories список категорий дерева
-     * @param CategoryPromotion[] $promotions список акций категорий
+     * @param CatalogItem[] $items список товаров
+     * @param Category[] $categories список категорий
+     * @param CategoryPromotion[] $promotions список акций
      */
-    public function __construct(array $categories, array $promotions = [])
+    public function __construct(array $items = [], array $categories = [], array $promotions = [])
     {
-        $this->categories = $categories;
+        foreach ($items as $item) {
+            $this->items[$item->sku->value] = $item;
+        }
+        foreach ($categories as $category) {
+            $this->categories[$category->id->value] = $category;
+        }
         $this->promotions = $promotions;
     }
 
     /**
-     * Товары в этом дубле не хранятся: политика скидок их не читает.
+     * Ищет товар по артикулу среди переданных.
      *
      * @param Sku $sku артикул товара
      *
-     * @return ?CatalogItem всегда null
+     * @return ?CatalogItem товар или null, если не найден
      */
     public function findBySku(Sku $sku): ?CatalogItem
     {
-        return null;
+        return $this->items[$sku->value] ?? null;
     }
 
     /**
@@ -61,7 +72,7 @@ final class FakeCatalogRepository implements CatalogRepository
      */
     public function findAllCategories(): array
     {
-        return $this->categories;
+        return array_values($this->categories);
     }
 
     /**
@@ -73,13 +84,7 @@ final class FakeCatalogRepository implements CatalogRepository
      */
     public function findCategoryById(CategoryId $id): ?Category
     {
-        foreach ($this->categories as $category) {
-            if ($category->id->equals($id)) {
-                return $category;
-            }
-        }
-
-        return null;
+        return $this->categories[$id->value] ?? null;
     }
 
     /**

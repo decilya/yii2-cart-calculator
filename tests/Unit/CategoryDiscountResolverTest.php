@@ -167,13 +167,15 @@ final class CategoryDiscountResolverTest extends TestCase
      */
     private function repository(): FakeCatalogRepository
     {
-        return new FakeCatalogRepository([
-            new Category(id: CategoryId::fromString('nutrition')),
-            new Category(id: CategoryId::fromString('protein'), parentId: CategoryId::fromString('nutrition')),
-            new Category(id: CategoryId::fromString('vitamins'), parentId: CategoryId::fromString('nutrition'), hidden: true),
-            new Category(id: CategoryId::fromString('merch')),
-            new Category(id: CategoryId::fromString('clothes'), parentId: CategoryId::fromString('merch')),
-        ]);
+        return new FakeCatalogRepository(
+            categories: [
+                new Category(id: CategoryId::fromString('nutrition')),
+                new Category(id: CategoryId::fromString('protein'), parentId: CategoryId::fromString('nutrition')),
+                new Category(id: CategoryId::fromString('vitamins'), parentId: CategoryId::fromString('nutrition'), hidden: true),
+                new Category(id: CategoryId::fromString('merch')),
+                new Category(id: CategoryId::fromString('clothes'), parentId: CategoryId::fromString('merch')),
+            ]
+        );
     }
 
     /**

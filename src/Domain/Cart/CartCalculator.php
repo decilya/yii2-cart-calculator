@@ -1,0 +1,324 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Dancecolor\Cart\Domain\Cart;
+
+use Dancecolor\Cart\Domain\Catalog\LegalEntityId;
+use Dancecolor\Cart\Domain\Config\Settings;
+use Dancecolor\Cart\Domain\Contract\CatalogRepository;
+use Dancecolor\Cart\Domain\Contract\DiscountResolver;
+use Dancecolor\Cart\Domain\Contract\PromoCodeRepository;
+use Dancecolor\Cart\Domain\Discount\DiscountComposition;
+use Dancecolor\Cart\Domain\Exception\DomainException;
+use Dancecolor\Cart\Domain\Money\Money;
+use Dancecolor\Cart\Domain\Money\Percent;
+use Dancecolor\Cart\Domain\Money\RoundingPolicy;
+use Dancecolor\Cart\Domain\PromoCode\PromoCode;
+use Psr\Clock\ClockInterface;
+
+/**
+ * Расчёт корзины: итоговый доменный сервис.
+ *
+ * Stateless: все зависимости приходят через конструктор, промежуточного
+ * состояния в полях нет. На один запрос создаётся один вызов calculate,
+ * который возвращает готовый CartCalculation.
+ *
+ * Правила:
+ * - строки корзины: для каждой обычной строки композиция скидок
+ *   (5% зарегистрированного + максимум категорийная + промокод) с потолком
+ *   100, потом одно округление до рубля half-up;
+ * - подарок: отдельная строка с нулевым итогом, выдаётся если goodsTotal
+ *   достиг порога; сам подарок в порогах и скидках не участвует;
+ * - доставка: стандартная бесплатна от порога, экспресс всегда платная;
+ * - платежи: два платежа по юрлицам, доставка целиком на юрлицо с большей
+ *   суммой товаров; при равенстве — на юрлицо с лексикографически меньшим id.
+ *
+ * Доменные исключения летят до ErrorHandler, где маппятся в 422.
+ */
+final class CartCalculator
+{
+    /**
+     * @var CatalogRepository репозиторий товаров и категорий
+     */
+    private CatalogRepository $catalogRepository;
+
+    /**
+     * @var PromoCodeRepository репозиторий промокодов
+     */
+    private PromoCodeRepository $promoCodeRepository;
+
+    /**
+     * @var Settings пороги и проценты магазина
+     */
+    private Settings $settings;
+
+    /**
+     * @var DiscountResolver политика категорийных скидок
+     */
+    private DiscountResolver $discountResolver;
+
+    /**
+     * @var RoundingPolicy политика округления итогов строк
+     */
+    private RoundingPolicy $roundingPolicy;
+
+    /**
+     * @var ClockInterface часы магазина для проверки активности промокода
+     */
+    private ClockInterface $clock;
+
+    /**
+     * Собирает калькулятор со всеми зависимостями.
+     *
+     * @param CatalogRepository $catalogRepository репозиторий каталога
+     * @param PromoCodeRepository $promoCodeRepository репозиторий промокодов
+     * @param Settings $settings пороги и проценты
+     * @param DiscountResolver $discountResolver политика категорийных скидок
+     * @param RoundingPolicy $roundingPolicy политика округления
+     * @param ClockInterface $clock часы магазина
+     */
+    public function __construct(
+        CatalogRepository $catalogRepository,
+        PromoCodeRepository $promoCodeRepository,
+        Settings $settings,
+        DiscountResolver $discountResolver,
+        RoundingPolicy $roundingPolicy,
+        ClockInterface $clock
+    ) {
+        $this->catalogRepository = $catalogRepository;
+        $this->promoCodeRepository = $promoCodeRepository;
+        $this->settings = $settings;
+        $this->discountResolver = $discountResolver;
+        $this->roundingPolicy = $roundingPolicy;
+        $this->clock = $clock;
+    }
+
+    /**
+     * Считает корзину по входной команде.
+     *
+     * @param CalculateCartCommand $command команда расчёта
+     *
+     * @return CartCalculation посчитанная корзина
+     *
+     * @throws DomainException если товар, промокод не найдены или правила нарушены
+     */
+    public function calculate(CalculateCartCommand $command): CartCalculation
+    {
+        $resolvedPromoCode = $this->resolvePromoCode($command->promoCode);
+        $promotions = $this->catalogRepository->findAllPromotions();
+        $registeredDiscount = $command->registered ? $this->settings->registeredDiscount : Percent::zero();
+
+        $composition = new DiscountComposition();
+        $baseTotal = Money::zero();
+        $goodsTotal = Money::zero();
+        $entityTotals = [];
+        $lineResults = [];
+
+        foreach ($command->lines as $cartLine) {
+            $catalogItem = $this->catalogRepository->findBySku($cartLine->sku);
+            if ($catalogItem === null) {
+                throw new DomainException(
+                    'Товар не найден в каталоге: ' . $cartLine->sku->value,
+                    DomainException::CATALOG_ITEM_NOT_FOUND
+                );
+            }
+
+            $base = $catalogItem->price->multiplyByQuantity((string)$cartLine->quantity);
+            $categoryPercent = $this->discountResolver->resolveForItem($catalogItem, $promotions);
+            $promoPercent = $resolvedPromoCode?->percent;
+            $linePercent = $composition->compose($registeredDiscount, $categoryPercent, $promoPercent);
+
+            $discount = $base->multiplyByPercent($linePercent);
+            $total = $this->roundingPolicy->round($base->subtract($discount));
+
+            $lineResults[] = new CartLineResult(
+                sku: $cartLine->sku,
+                title: $catalogItem->title,
+                unitPrice: $catalogItem->price,
+                quantity: $cartLine->quantity,
+                base: $base,
+                discountPercent: $linePercent,
+                discount: $discount,
+                total: $total,
+                isGift: false
+            );
+
+            $baseTotal = $baseTotal->add($base);
+            $goodsTotal = $goodsTotal->add($total);
+
+            $entityKey = $catalogItem->legalEntityId->value;
+            $entityTotals[$entityKey] = isset($entityTotals[$entityKey])
+                ? $entityTotals[$entityKey]->add($total)
+                : $total;
+        }
+
+        $this->assertPromoMinTotal($resolvedPromoCode, $goodsTotal);
+
+        $giftIncluded = $goodsTotal->greaterThanOrEqual($this->settings->giftThreshold);
+        if ($giftIncluded) {
+            $lineResults[] = $this->buildGiftLine();
+        }
+
+        $deliveryPrice = $this->resolveDeliveryPrice($command->deliveryType, $goodsTotal);
+        $grandTotal = $goodsTotal->add($deliveryPrice);
+        $discountTotal = $baseTotal->subtract($goodsTotal);
+        $payments = $this->buildPayments($entityTotals, $deliveryPrice);
+
+        return new CartCalculation(
+            lines: $lineResults,
+            goodsTotal: $goodsTotal,
+            discountTotal: $discountTotal,
+            deliveryPrice: $deliveryPrice,
+            giftIncluded: $giftIncluded,
+            grandTotal: $grandTotal,
+            payments: $payments
+        );
+    }
+
+    /**
+     * Находит промокод и проверяет срок действия.
+     *
+     * Возвращает null, если код не задан — это семантика отсутствия.
+     * Несуществующий или просроченный код — доменное исключение.
+     *
+     * @param ?string $promoCode код промокода или null
+     *
+     * @return ?PromoCode найденный активный промокод или null
+     *
+     * @throws DomainException если код не найден или просрочен
+     */
+    private function resolvePromoCode(?string $promoCode): ?PromoCode
+    {
+        if ($promoCode === null) {
+            return null;
+        }
+
+        $resolved = $this->promoCodeRepository->findByCode($promoCode);
+        if ($resolved === null) {
+            throw new DomainException(
+                'Промокод не найден: ' . $promoCode,
+                DomainException::PROMO_CODE_NOT_FOUND
+            );
+        }
+
+        if (!$resolved->isActiveAt($this->clock->now())) {
+            throw new DomainException(
+                'Промокод просрочен: ' . $promoCode,
+                DomainException::PROMO_CODE_EXPIRED
+            );
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * Проверяет минимальную сумму промокода по итогу обычных строк.
+     *
+     * @param ?PromoCode $resolved промокод или null
+     * @param Money $goodsTotal сумма товаров после скидок и округления
+     *
+     * @return void
+     *
+     * @throws DomainException если сумма ниже порога промокода
+     */
+    private function assertPromoMinTotal(?PromoCode $resolved, Money $goodsTotal): void
+    {
+        if ($resolved === null || $resolved->minTotal === null) {
+            return;
+        }
+
+        if (!$goodsTotal->greaterThanOrEqual($resolved->minTotal)) {
+            throw new DomainException(
+                'Минимальная сумма промокода не достигнута: нужно ' . $resolved->minTotal->amount,
+                DomainException::PROMO_CODE_MIN_TOTAL_NOT_REACHED
+            );
+        }
+    }
+
+    /**
+     * Строит подарочную строку: цена из каталога, итог ноль.
+     *
+     * @return CartLineResult подарочная строка
+     *
+     * @throws DomainException если подарочный товар не найден в каталоге
+     */
+    private function buildGiftLine(): CartLineResult
+    {
+        $giftItem = $this->catalogRepository->findBySku($this->settings->giftSku);
+        if ($giftItem === null) {
+            throw new DomainException(
+                'Подарочный товар не найден в каталоге: ' . $this->settings->giftSku->value,
+                DomainException::CATALOG_ITEM_NOT_FOUND
+            );
+        }
+
+        return new CartLineResult(
+            sku: $giftItem->sku,
+            title: $giftItem->title,
+            unitPrice: $giftItem->price,
+            quantity: 1,
+            base: Money::zero(),
+            discountPercent: Percent::zero(),
+            discount: Money::zero(),
+            total: Money::zero(),
+            isGift: true
+        );
+    }
+
+    /**
+     * Выбирает цену доставки по типу и порогу.
+     *
+     * Экспресс-доставка всегда платная, стандартная бесплатна от порога.
+     *
+     * @param DeliveryType $deliveryType тип доставки
+     * @param Money $goodsTotal сумма товаров после скидок
+     *
+     * @return Money цена доставки, ноль для бесплатной
+     */
+    private function resolveDeliveryPrice(DeliveryType $deliveryType, Money $goodsTotal): Money
+    {
+        if ($deliveryType === DeliveryType::Express) {
+            return $this->settings->expressDeliveryPrice;
+        }
+
+        return $goodsTotal->greaterThanOrEqual($this->settings->freeDeliveryThreshold)
+            ? Money::zero()
+            : $this->settings->standardDeliveryPrice;
+    }
+
+    /**
+     * Разбивает итог на платежи по юрлицам.
+     *
+     * Доставка целиком относится на юрлицо с большей суммой товаров;
+     * при равенстве — на юрлицо с лексикографически меньшим id, чтобы
+     * результат был детерминированным.
+     *
+     * @param array<string, Money> $entityTotals суммы по юрлицам
+     * @param Money $deliveryPrice цена доставки
+     *
+     * @return Payment[] список платежей
+     */
+    private function buildPayments(array $entityTotals, Money $deliveryPrice): array
+    {
+        $mainEntityId = null;
+        $mainTotal = Money::zero();
+
+        foreach ($entityTotals as $entityKey => $total) {
+            if ($total->greaterThan($mainTotal)
+                || ($total->equals($mainTotal) && ($mainEntityId === null || $entityKey < $mainEntityId))
+            ) {
+                $mainEntityId = $entityKey;
+                $mainTotal = $total;
+            }
+        }
+
+        $payments = [];
+        foreach ($entityTotals as $entityKey => $total) {
+            $amount = ($entityKey === $mainEntityId) ? $total->add($deliveryPrice) : $total;
+            $payments[] = new Payment(LegalEntityId::fromString($entityKey), $amount);
+        }
+
+        return $payments;
+    }
+}
