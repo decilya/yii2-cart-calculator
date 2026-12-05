@@ -7,27 +7,32 @@ namespace Dancecolor\Cart\Domain\Exception;
 use RuntimeException;
 
 /**
- * Базовое исключение доменного правила.
+ * Исключение доменного правила с машиночитаемым кодом.
  *
- * Несёт машиночитаемый код ошибки, но не знает, каким HTTP-статусом
- * он будет отправлен клиенту. Соответствие статусам живёт в HTTP-слое.
+ * Код приходит в конструкторе и открыт как public readonly: геттер-прокладка
+ * не нужен, HTTP-слой читает поле напрямую. Домен не знает, каким статусом
+ * код будет отправлен клиенту: соответствие живёт в ExceptionHttpMap.
  *
- * Наследники описывают нарушения бизнес-правил: просроченный промокод,
- * неизвестный товар, недобранная минимальная сумма. Нарушения инвариантов
- * сюда не относятся, для них используется LogicException и статус 500.
+ * Примеры кодов: catalog_item_not_found, promo_code_not_found,
+ * promo_code_expired, promo_code_min_total_not_reached.
+ * Нарушения инвариантов сюда не относятся: для них LogicException и 500.
  */
-class DomainException extends RuntimeException
+final class DomainException extends RuntimeException
 {
     /**
-     * Код ошибки для ответа API.
-     *
-     * Наследники переопределяют метод и возвращают свой код,
-     * например promo_code_expired или catalog_item_not_found.
-     *
-     * @return string машиночитаемый код ошибки
+     * @var string код ошибки для ответа API
      */
-    public function errorCode(): string
+    public readonly string $errorCode;
+
+    /**
+     * Собирает ошибку правила с кодом.
+     *
+     * @param string $message  описание нарушения
+     * @param string $errorCode  код ошибки
+     */
+    public function __construct(string $message, string $errorCode)
     {
-        return 'domain_error';
+        parent::__construct($message);
+        $this->errorCode = $errorCode;
     }
 }

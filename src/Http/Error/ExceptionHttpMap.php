@@ -54,7 +54,7 @@ final class ExceptionHttpMap
     public function errorCode(Throwable $exception): string
     {
         if ($exception instanceof DomainException) {
-            return $exception->errorCode();
+            return $exception->errorCode;
         }
 
         if ($exception instanceof HttpException) {

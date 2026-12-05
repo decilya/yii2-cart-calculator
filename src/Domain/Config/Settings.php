@@ -4,78 +4,79 @@ declare(strict_types=1);
 
 namespace Dancecolor\Cart\Domain\Config;
 
+use Dancecolor\Cart\Domain\Catalog\Sku;
+use Dancecolor\Cart\Domain\Money\Money;
+use Dancecolor\Cart\Domain\Money\Percent;
+
 /**
  * Пороги и проценты магазина как неизменяемый Value Object.
  *
- * Все поля открыты как public readonly: это готовые к чтению значения,
- * геттеры-прокладки для них не нужны. Источник данных один, поэтому
- * интерфейс с реализациями здесь был бы лишней прослойкой; подмена
- * источника делается заменой загрузчика в месте сборки зависимостей.
+ * Все денежные поля — Money, процент — Percent, артикул подарка — Sku:
+ * инварианты проверяются в момент загрузки настроек, а не при первом
+ * расчёте. Строкой остаётся только идентификатор часового пояса:
+ * его используют часы и репозитории, а не денежная арифметика.
  *
- * Все значения - строки. Чисел и тем более float здесь нет, чтобы
- * деньги и проценты шли через bcmath без приведений.
+ * Поля открыты как public readonly: геттеры-прокладки не нужны.
+ * Источник данных один, интерфейс с реализациями был бы лишней прослойкой.
  */
 final readonly class Settings
 {
     /**
-     * @var string процент скидки зарегистрированного покупателя
+     * @var Percent скидка зарегистрированного покупателя
      */
-    public string $registeredDiscountPercent;
+    public readonly Percent $registeredDiscount;
 
     /**
-     * @var string порог выдачи подарка в рублях
+     * @var Money порог выдачи подарка
      */
-    public string $giftThreshold;
+    public readonly Money $giftThreshold;
 
     /**
-     * @var string порог бесплатной стандартной доставки в рублях
+     * @var Money порог бесплатной стандартной доставки
      */
-    public string $freeDeliveryThreshold;
+    public readonly Money $freeDeliveryThreshold;
 
     /**
-     * @var string артикул подарочного товара
+     * @var Sku артикул подарочного товара
      */
-    public string $giftSku;
+    public readonly Sku $giftSku;
 
     /**
      * @var string идентификатор часового пояса магазина
      */
-    public string $timezone;
+    public readonly string $timezone;
 
     /**
-     * @var string цена стандартной доставки в рублях
+     * @var Money цена стандартной доставки
      */
-    public string $standardDeliveryPrice;
+    public readonly Money $standardDeliveryPrice;
 
     /**
-     * @var string цена экспресс-доставки в рублях
+     * @var Money цена экспресс-доставки
      */
-    public string $expressDeliveryPrice;
+    public readonly Money $expressDeliveryPrice;
 
     /**
-     * Собирает настройки из проверенных строковых значений.
+     * Собирает настройки из проверенных значений.
      *
-     * Присвоение явное, без promotion, чтобы каждое поле было видно
-     * в теле класса. Валидация источника выполняется в загрузчике.
-     *
-     * @param string $registeredDiscountPercent процент скидки зарегистрированного покупателя
-     * @param string $giftThreshold порог выдачи подарка в рублях
-     * @param string $freeDeliveryThreshold порог бесплатной доставки в рублях
-     * @param string $giftSku артикул подарочного товара
-     * @param string $timezone идентификатор часового пояса
-     * @param string $standardDeliveryPrice цена стандартной доставки в рублях
-     * @param string $expressDeliveryPrice цена экспресс-доставки в рублях
+     * @param Percent $registeredDiscount скидка зарегистрированного
+     * @param Money $giftThreshold порог подарка
+     * @param Money $freeDeliveryThreshold порог бесплатной доставки
+     * @param Sku $giftSku артикул подарка
+     * @param string $timezone идентификатор пояса
+     * @param Money $standardDeliveryPrice цена стандартной доставки
+     * @param Money $expressDeliveryPrice цена экспресс-доставки
      */
     public function __construct(
-        string $registeredDiscountPercent,
-        string $giftThreshold,
-        string $freeDeliveryThreshold,
-        string $giftSku,
+        Percent $registeredDiscount,
+        Money $giftThreshold,
+        Money $freeDeliveryThreshold,
+        Sku $giftSku,
         string $timezone,
-        string $standardDeliveryPrice,
-        string $expressDeliveryPrice
+        Money $standardDeliveryPrice,
+        Money $expressDeliveryPrice
     ) {
-        $this->registeredDiscountPercent = $registeredDiscountPercent;
+        $this->registeredDiscount = $registeredDiscount;
         $this->giftThreshold = $giftThreshold;
         $this->freeDeliveryThreshold = $freeDeliveryThreshold;
         $this->giftSku = $giftSku;

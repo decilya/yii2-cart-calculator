@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Dancecolor\Cart\Tests\Unit;
 
+use Dancecolor\Cart\Domain\Money\Money;
+use Dancecolor\Cart\Domain\Money\Percent;
 use Dancecolor\Cart\Infrastructure\Config\JsonSettingsLoader;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
@@ -12,8 +14,8 @@ use PHPUnit\Framework\TestCase;
  * Проверяет загрузку настроек из JSON.
  *
  * Настройки пишутся во временный файл, он удаляется после каждого теста.
- * Цель - убедиться, что ошибка конфигурации видна сразу при загрузке,
- * а числа в JSON не проходят там, где ожидается строка.
+ * Регрессии: числа в JSON не проходят там, где ожидается строка;
+ * битый процент падает при загрузке, а не при первом расчёте.
  */
 final class JsonSettingsLoaderTest extends TestCase
 {
@@ -46,7 +48,7 @@ final class JsonSettingsLoaderTest extends TestCase
     }
 
     /**
-     * Корректный файл читается, значения отдаются строками.
+     * Корректный файл читается, деньги и проценты типизированы.
      */
     public function testValidSettingsAreLoaded(): void
     {
@@ -54,8 +56,8 @@ final class JsonSettingsLoaderTest extends TestCase
 
         $settings = (new JsonSettingsLoader())->load($this->path);
 
-        self::assertSame('5', $settings->registeredDiscountPercent);
-        self::assertSame('390', $settings->standardDeliveryPrice);
+        self::assertTrue($settings->registeredDiscount->equals(Percent::fromString('5')));
+        self::assertTrue($settings->standardDeliveryPrice->equals(Money::fromString('390')));
         self::assertSame('Europe/Moscow', $settings->timezone);
     }
 
@@ -77,6 +79,18 @@ final class JsonSettingsLoaderTest extends TestCase
     public function testNumericValueIsRejected(): void
     {
         $this->writeSettings('{"registered_discount_percent":5,"gift_threshold":"5000","free_delivery_threshold":"5000","gift_sku":"SHAKER-01","delivery":{"standard":"390","express":"790"},"timezone":"Europe/Moscow"}');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        (new JsonSettingsLoader())->load($this->path);
+    }
+
+    /**
+     * Регрессия: битый процент падает при загрузке настроек.
+     */
+    public function testInvalidPercentIsRejectedAtLoad(): void
+    {
+        $this->writeSettings('{"registered_discount_percent":"abc","gift_threshold":"5000","free_delivery_threshold":"5000","gift_sku":"SHAKER-01","delivery":{"standard":"390","express":"790"},"timezone":"Europe/Moscow"}');
 
         $this->expectException(InvalidArgumentException::class);
 

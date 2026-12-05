@@ -4,20 +4,20 @@ declare(strict_types=1);
 
 namespace Dancecolor\Cart\Infrastructure\Config;
 
+use Dancecolor\Cart\Domain\Catalog\Sku;
 use Dancecolor\Cart\Domain\Config\Settings;
+use Dancecolor\Cart\Domain\Money\Money;
+use Dancecolor\Cart\Domain\Money\Percent;
 use InvalidArgumentException;
 use JsonException;
+use Throwable;
 
 /**
- * Загружает настройки из JSON-файла и собирает из них Settings.
+ * Загружает настройки из JSON-файла и собирает типизированный Settings.
  *
- * Это реальная работа: чтение файла, разбор JSON, проверка структуры
- * и типов. Все денежные значения и проценты обязаны быть строками;
- * числа в JSON отвергаются, чтобы деньги не стали float.
- * Отсутствующий ключ или явный null - ошибка конфигурации, она видна
- * сразу на старте. Проверка идёт через isset: null не является
- * валидным значением настройки, поэтому различать "нет ключа" и
- * "ключ равен null" не нужно.
+ * Деньги и проценты обязаны быть строками: числа в JSON отвергаются.
+ * Значения сразу превращаются в Money/Percent/Sku, поэтому битый процент
+ * или отрицательная цена падают при загрузке, а не при первом расчёте.
  * Контракт ошибок один: InvalidArgumentException, битый JSON оборачивается.
  */
 final class JsonSettingsLoader
@@ -60,23 +60,30 @@ final class JsonSettingsLoader
 
         $delivery = $this->requireArray($parsedSettings, 'delivery');
 
-        return new Settings(
-            registeredDiscountPercent: $this->requireString($parsedSettings, 'registered_discount_percent'),
-            giftThreshold: $this->requireString($parsedSettings, 'gift_threshold'),
-            freeDeliveryThreshold: $this->requireString($parsedSettings, 'free_delivery_threshold'),
-            giftSku: $this->requireString($parsedSettings, 'gift_sku'),
-            timezone: $this->requireString($parsedSettings, 'timezone'),
-            standardDeliveryPrice: $this->requireString($delivery, 'standard'),
-            expressDeliveryPrice: $this->requireString($delivery, 'express')
-        );
+        try {
+            return new Settings(
+                registeredDiscount: Percent::fromString($this->requireString($parsedSettings, 'registered_discount_percent')),
+                giftThreshold: Money::fromString($this->requireString($parsedSettings, 'gift_threshold')),
+                freeDeliveryThreshold: Money::fromString($this->requireString($parsedSettings, 'free_delivery_threshold')),
+                giftSku: Sku::fromString($this->requireString($parsedSettings, 'gift_sku')),
+                timezone: $this->requireString($parsedSettings, 'timezone'),
+                standardDeliveryPrice: Money::fromString($this->requireString($delivery, 'standard')),
+                expressDeliveryPrice: Money::fromString($this->requireString($delivery, 'express'))
+            );
+        } catch (Throwable $exception) {
+            throw new InvalidArgumentException(
+                'Некорректное значение настроек: ' . $exception->getMessage(),
+                0,
+                $exception
+            );
+        }
     }
 
     /**
      * Достаёт из массива обязательный строковый ключ.
      *
-     * Числа в JSON приходят как int или float, и молча приводить их
-     * к строке нельзя: это скрыло бы ошибку формата денег на входе.
-     * isset покрывает и отсутствующий ключ, и явный null одной проверкой.
+     * isset покрывает и отсутствующий ключ, и явный null одной проверкой:
+     * null не является валидным значением настройки.
      *
      * @param array<array-key, mixed> $source разобранный JSON или его часть
      * @param string $key имя ключа
