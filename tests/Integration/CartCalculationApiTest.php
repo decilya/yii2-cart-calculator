@@ -12,6 +12,8 @@ use Dancecolor\Cart\Domain\Catalog\Sku;
 use Dancecolor\Cart\Domain\Exception\DomainException;
 use Dancecolor\Cart\Http\Bootstrap\DomainBootstrap;
 use Dancecolor\Cart\Http\Module\V1Module;
+use Dancecolor\Cart\Tests\Support\FrozenClock;
+use Psr\Clock\ClockInterface;
 use PHPUnit\Framework\TestCase;
 use Yii;
 use yii\base\InvalidRouteException;
@@ -28,8 +30,8 @@ use yii\web\Response;
  * как в проде. Проверяется сквозной путь: тело запроса → Form → команда →
  * калькулятор → представленный массив.
  *
- * Фикстуры каталога и промокодов живут в декабре 2026, тесты опираются
- * на эту дату через реальные данные, без подмены часов.
+ * Фикстуры каталога и промокодов живут в декабре 2026; часы заморожены
+ * на середину декабря, чтобы тест не зависел от системного времени.
  */
 final class CartCalculationApiTest extends TestCase
 {
@@ -68,6 +70,12 @@ final class CartCalculationApiTest extends TestCase
                 ],
             ],
         ]);
+
+        // Замораживаем часы, чтобы тест не зависел от системного времени
+        // и не сломался после окончания декабря 2026 в фикстурах.
+        Yii::$container->set(ClockInterface::class, static function (): ClockInterface {
+            return new FrozenClock('2026-12-15 12:00:00', 'Europe/Moscow');
+        });
     }
 
     /**

@@ -23,17 +23,17 @@ final class FakeCatalogRepository implements CatalogRepository
     /**
      * @var CatalogItem[] товары, индексированные по артикулу
      */
-    private array $items;
+    private array $items = [];
 
     /**
      * @var Category[] категории, индексированные по идентификатору
      */
-    private array $categories;
+    private array $categories = [];
 
     /**
      * @var CategoryPromotion[] акции, переданные в конструктор
      */
-    private array $promotions;
+    private array $promotions = [];
 
     /**
      * Запоминает каталог для ответов методов поиска.

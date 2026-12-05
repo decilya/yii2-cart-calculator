@@ -7,6 +7,7 @@ namespace Dancecolor\Cart\Domain\PromoCode;
 use Dancecolor\Cart\Domain\Money\Money;
 use Dancecolor\Cart\Domain\Money\Percent;
 use DateTimeImmutable;
+use InvalidArgumentException;
 
 /**
  * Промокод как Value Object.
@@ -64,7 +65,12 @@ final readonly class PromoCode
         DateTimeImmutable $dateTo,
         ?Money $minTotal
     ) {
-        $this->code = $code;
+        $trimmedCode = trim($code);
+        if ($trimmedCode === '') {
+            throw new InvalidArgumentException('Код промокода не может быть пустым.');
+        }
+
+        $this->code = $trimmedCode;
         $this->percent = $percent;
         $this->dateFrom = $dateFrom;
         $this->dateTo = $dateTo;

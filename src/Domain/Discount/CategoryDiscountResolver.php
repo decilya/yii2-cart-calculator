@@ -10,6 +10,7 @@ use Dancecolor\Cart\Domain\Contract\CatalogRepository;
 use Dancecolor\Cart\Domain\Contract\DiscountResolver;
 use Dancecolor\Cart\Domain\Money\Percent;
 use DateTimeImmutable;
+use LogicException;
 
 /**
  * Политика категорийных скидок: максимум между применимыми акциями.
@@ -113,8 +114,14 @@ final class CategoryDiscountResolver implements DiscountResolver
     private function isDescendantOrSelf(CategoryId $ancestorId, CategoryId $startId): bool
     {
         $currentId = $startId;
+        $visited = [];
 
         while ($currentId !== null) {
+            if (isset($visited[$currentId->value])) {
+                throw new LogicException('Циклическая ссылка parent_id в дереве категорий: ' . $currentId->value);
+            }
+            $visited[$currentId->value] = true;
+
             if ($currentId->equals($ancestorId)) {
                 return true;
             }

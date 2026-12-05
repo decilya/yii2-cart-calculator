@@ -53,18 +53,15 @@ final class CalculateCartFormTest extends TestCase
     }
 
     /**
-     * Строки корзины обязаны быть массивом объектов.
-     *
-     * С типизированным свойством ?array Yii2 бросает TypeError ещё на load(),
-     * до валидации — это и есть защита от невалидного типа на входе.
+     * Строки корзины обязаны быть массивом: невалидный тип даёт ошибку
+     * валидации (400 на границе), а не TypeError до валидации.
      */
     public function testLinesMustBeArray(): void
     {
-        $form = new CalculateCartForm();
+        $form = $this->form(['lines' => 'WHEY-1KG']);
 
-        $this->expectException(\TypeError::class);
-
-        $form->load(['lines' => 'WHEY-1KG'], '');
+        self::assertFalse($form->validate());
+        self::assertArrayHasKey('lines', $form->errors);
     }
 
     /**
@@ -136,20 +133,18 @@ final class CalculateCartFormTest extends TestCase
     }
 
     /**
-     * Флаг зарегистрированного покупателя приводится к bool по правилам Yii2.
-     *
-     * Yii2 boolean validator приводит любые truthy-значения (т.е. непустые, ненулевые, существующие) к true,
-     * поэтому 'maybe' становится true. Это поведение фреймворка, а не баг формы.
+     * Мусорный флаг зарегистрированного отвергается strict-правилом,
+     * а не приводится к true: скидка не должна выдаваться по произвольной строке.
      */
-    public function testRegisteredIsCoercedToBoolean(): void
+    public function testRegisteredRejectsNonBoolean(): void
     {
         $form = $this->form([
             'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
             'registered' => 'maybe',
         ]);
 
-        self::assertTrue($form->validate());
-        self::assertTrue($form->toCommand()->registered);
+        self::assertFalse($form->validate());
+        self::assertArrayHasKey('registered', $form->errors);
     }
 
     /**

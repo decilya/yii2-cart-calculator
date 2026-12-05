@@ -107,6 +107,7 @@ final class JsonCatalogRepository implements CatalogRepository
         $this->loadCategories($this->requireArray($parsedCatalog, 'categories'));
         $this->loadItems($this->requireArray($parsedCatalog, 'items'));
         $this->loadPromotions($this->requireArray($parsedCatalog, 'category_promotions'));
+        $this->validateReferences();
     }
 
     /**
@@ -304,6 +305,43 @@ final class JsonCatalogRepository implements CatalogRepository
         }
 
         return $source[$key];
+    }
+
+    /**
+     * Проверяет ссылочную целостность: категории товаров, родители категорий
+     * и категории акций должны существовать. Битая ссылка - ошибка конфигурации.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException если ссылка указывает на несуществующую категорию
+     */
+    private function validateReferences(): void
+    {
+        foreach ($this->categories as $category) {
+            if ($category->parentId !== null && !isset($this->categories[$category->parentId->value])) {
+                throw new InvalidArgumentException(
+                    'Категория ссылается на несуществующего родителя: ' . $category->parentId->value
+                );
+            }
+        }
+
+        foreach ($this->items as $catalogItem) {
+            foreach ($catalogItem->categoryIds as $categoryId) {
+                if (!isset($this->categories[$categoryId->value])) {
+                    throw new InvalidArgumentException(
+                        'Товар ссылается на несуществующую категорию: ' . $categoryId->value
+                    );
+                }
+            }
+        }
+
+        foreach ($this->promotions as $promotion) {
+            if (!isset($this->categories[$promotion->categoryId->value])) {
+                throw new InvalidArgumentException(
+                    'Акция ссылается на несуществующую категорию: ' . $promotion->categoryId->value
+                );
+            }
+        }
     }
 
     /**

@@ -24,37 +24,37 @@ final readonly class Settings
     /**
      * @var Percent скидка зарегистрированного покупателя
      */
-    public readonly Percent $registeredDiscount;
+    public Percent $registeredDiscount;
 
     /**
      * @var Money порог выдачи подарка
      */
-    public readonly Money $giftThreshold;
+    public Money $giftThreshold;
 
     /**
      * @var Money порог бесплатной стандартной доставки
      */
-    public readonly Money $freeDeliveryThreshold;
+    public Money $freeDeliveryThreshold;
 
     /**
      * @var Sku артикул подарочного товара
      */
-    public readonly Sku $giftSku;
+    public Sku $giftSku;
 
     /**
      * @var string идентификатор часового пояса магазина
      */
-    public readonly string $timezone;
+    public string $timezone;
 
     /**
      * @var Money цена стандартной доставки
      */
-    public readonly Money $standardDeliveryPrice;
+    public Money $standardDeliveryPrice;
 
     /**
      * @var Money цена экспресс-доставки
      */
-    public readonly Money $expressDeliveryPrice;
+    public Money $expressDeliveryPrice;
 
     /**
      * Собирает настройки из проверенных значений.

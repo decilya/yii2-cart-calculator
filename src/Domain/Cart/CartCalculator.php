@@ -16,6 +16,8 @@ use Dancecolor\Cart\Domain\Money\Percent;
 use Dancecolor\Cart\Domain\Money\RoundingPolicy;
 use Dancecolor\Cart\Domain\PromoCode\PromoCode;
 use Psr\Clock\ClockInterface;
+use DateTimeImmutable;
+use LogicException;
 
 /**
  * Расчёт корзины: итоговый доменный сервис.
@@ -108,13 +110,13 @@ final class CartCalculator
      */
     public function calculate(CalculateCartCommand $command): CartCalculation
     {
-        $resolvedPromoCode = $this->resolvePromoCode($command->promoCode);
+        // Момент проверки берётся один раз на весь расчёт корзины,
+        // чтобы промокод и акции проверялись одним и тем же моментом.
+        $now = $this->clock->now();
+        $resolvedPromoCode = $this->resolvePromoCode($command->promoCode, $now);
         $promotions = $this->catalogRepository->findAllPromotions();
         $registeredDiscount = $command->registered ? $this->settings->registeredDiscount : Percent::zero();
         $promoPercent = $resolvedPromoCode?->percent;
-        // Момент проверки берётся один раз на весь расчёт корзины,
-        // чтобы все строки получили скидку по одному и тому же набору акций.
-        $now = $this->clock->now();
 
         $composition = new DiscountComposition();
         $baseTotal = Money::zero();
@@ -189,12 +191,13 @@ final class CartCalculator
      * ситуация, а не ошибка. Несуществующий или просроченный код — исключение.
      *
      * @param ?string $promoCode код промокода или null
+     * @param DateTimeImmutable $now момент проверки срока
      *
      * @return ?PromoCode найденный активный промокод или null
      *
      * @throws DomainException если код не найден или просрочен
      */
-    private function resolvePromoCode(?string $promoCode): ?PromoCode
+    private function resolvePromoCode(?string $promoCode, DateTimeImmutable $now): ?PromoCode
     {
         if ($promoCode === null) {
             return null;
@@ -208,7 +211,7 @@ final class CartCalculator
             );
         }
 
-        if (!$resolved->isActiveAt($this->clock->now())) {
+        if (!$resolved->isActiveAt($now)) {
             throw new DomainException(
                 'Промокод просрочен: ' . $promoCode,
                 DomainException::PROMO_CODE_EXPIRED
@@ -248,22 +251,21 @@ final class CartCalculator
      *
      * @return CartLineResult подарочная строка
      *
-     * @throws DomainException если подарочный товар не найден в каталоге
+     * @throws LogicException если подарочный товар не найден в каталоге (ошибка конфигурации)
      */
     private function buildGiftLine(): CartLineResult
     {
         $giftItem = $this->catalogRepository->findBySku($this->settings->giftSku);
         if ($giftItem === null) {
-            throw new DomainException(
-                'Подарочный товар не найден в каталоге: ' . $this->settings->giftSku->value,
-                DomainException::CATALOG_ITEM_NOT_FOUND
+            throw new LogicException(
+                'Подарочный товар не найден в каталоге: ' . $this->settings->giftSku->value
             );
         }
 
         return new CartLineResult(
             sku: $giftItem->sku,
             title: $giftItem->title,
-            unitPrice: $giftItem->price,
+            unitPrice: Money::zero(),
             quantity: 1,
             base: Money::zero(),
             discountPercent: Percent::zero(),
@@ -311,7 +313,7 @@ final class CartCalculator
 
         foreach ($entityTotals as $entityKey => $total) {
             if ($total->greaterThan($mainTotal)
-                || ($total->equals($mainTotal) && ($mainEntityId === null || $entityKey < $mainEntityId))
+                || ($total->equals($mainTotal) && ($mainEntityId === null || strcmp($entityKey, $mainEntityId) < 0))
             ) {
                 $mainEntityId = $entityKey;
                 $mainTotal = $total;

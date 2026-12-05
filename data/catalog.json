@@ -1,8 +1,4 @@
 {
-    "legal_entities": [
-        {"id": "nutrition", "title": "ООО Спортпит"},
-        {"id": "merch", "title": "ООО Мерч"}
-    ],
     "categories": [
         {"id": "nutrition", "parent_id": null, "hidden": false},
         {"id": "protein", "parent_id": "nutrition", "hidden": false},

@@ -27,14 +27,14 @@ use yii\base\Model;
 final class CalculateCartForm extends Model
 {
     /**
-     * @var array<array-key, mixed>|null строки корзины из тела запроса
+     * @var mixed сырые строки корзины; тип проверяет validateLines, а не load
      */
-    public ?array $lines = null;
+    public $lines = null;
 
     /**
-     * @var bool признак зарегистрированного покупателя
+     * @var mixed сырой флаг зарегистрированного; strict-правило отвергает не-bool
      */
-    public bool $registered = false;
+    public $registered = false;
 
     /**
      * @var ?string код промокода, null если не передан или пуст
@@ -56,7 +56,7 @@ final class CalculateCartForm extends Model
         return [
             [['lines'], 'required'],
             [['lines'], 'validateLines'],
-            [['registered'], 'boolean'],
+            [['registered'], 'boolean', 'trueValue' => true, 'falseValue' => false, 'strict' => true],
             [['promo_code'], 'string', 'max' => 64],
             [['promo_code'], 'filter', 'filter' => [$this, 'normalizePromoCode']],
             [['delivery_type'], 'required'],
@@ -148,7 +148,7 @@ final class CalculateCartForm extends Model
 
         return new CalculateCartCommand(
             $cartLines,
-            $this->registered,
+            (bool)$this->registered,
             $this->promo_code,
             DeliveryType::from($this->delivery_type)
         );

@@ -53,7 +53,7 @@ final class JsonCatalogRepositoryTest extends TestCase
      */
     public function testFindItemBySku(): void
     {
-        $this->writeCatalog('{"categories":[],"category_promotions":[],"items":[{"sku":"WHEY-1KG","title":"Протеин","price":"2490","legal_entity_id":"nutrition","category_ids":["protein"]}]}');
+        $this->writeCatalog('{"categories":[{"id":"protein","parent_id":null}],"category_promotions":[],"items":[{"sku":"WHEY-1KG","title":"Протеин","price":"2490","legal_entity_id":"nutrition","category_ids":["protein"]}]}');
 
         $catalogItem = $this->repository()->findBySku(Sku::fromString('WHEY-1KG'));
 
@@ -176,7 +176,7 @@ final class JsonCatalogRepositoryTest extends TestCase
      */
     public function testLoadsPromotions(): void
     {
-        $this->writeCatalog('{"categories":[],"items":[],"category_promotions":[{"category_id":"protein","percent":"10","date_from":"2026-12-01","date_to":"2026-12-31"}]}');
+        $this->writeCatalog('{"categories":[{"id":"protein","parent_id":null}],"items":[],"category_promotions":[{"category_id":"protein","percent":"10","date_from":"2026-12-01","date_to":"2026-12-31"}]}');
 
         self::assertCount(1, $this->repository()->findAllPromotions());
     }
@@ -189,6 +189,19 @@ final class JsonCatalogRepositoryTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         new JsonCatalogRepository('/nonexistent/path/catalog.json', 'Europe/Moscow');
+    }
+
+    /**
+     * Регрессия: товар, ссылающийся на несуществующую категорию,
+     * отвергается на загрузке (ссылочная целостность).
+     */
+    public function testDanglingCategoryReferenceIsRejected(): void
+    {
+        $this->writeCatalog('{"categories":[],"category_promotions":[],"items":[{"sku":"WHEY-1KG","title":"Протеин","price":"2490","legal_entity_id":"nutrition","category_ids":["ghost"]}]}');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->repository();
     }
 
     /**
