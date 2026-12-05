@@ -5,3 +5,4 @@ runtime/
 .php-cs-fixer.cache
 .idea/
 .vscode/
+check_phpdoc.py
