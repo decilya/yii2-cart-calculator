@@ -165,6 +165,36 @@ final class MoneyTest extends TestCase
     }
 
     /**
+     * Ноль процента нейтрален для сложения с потолком.
+     */
+    public function testPercentZeroIsNeutralForAddCapped(): void
+    {
+        $sum = Percent::fromString('15')->addCapped(Percent::zero());
+
+        self::assertTrue($sum->equals(Percent::fromString('15')));
+    }
+
+    /**
+     * Сложение процентов ниже сотни даёт точную сумму.
+     */
+    public function testPercentAddCappedKeepsExactSum(): void
+    {
+        $sum = Percent::fromString('7.5')->addCapped(Percent::fromString('2.5'));
+
+        self::assertTrue($sum->equals(Percent::fromString('10')));
+    }
+
+    /**
+     * Сложение процентов обрезается сотней, а не переполняет скидку.
+     */
+    public function testPercentAddCappedStopsAtHundred(): void
+    {
+        $sum = Percent::fromString('80')->addCapped(Percent::fromString('40'));
+
+        self::assertTrue($sum->equals(Percent::fromString('100')));
+    }
+
+    /**
      * Регрессия: семь знаков после запятой отвергаются, а не становятся нулём.
      */
     public function testTinyDecimalIsRejectedNotSilentlyZero(): void

@@ -21,6 +21,9 @@ use LogicException;
  *
  * Сравнение с сотней идёт на масштабе хранения 6: иначе "100.001"
  * прошёл бы валидацию из-за усечения младших знаков.
+ *
+ * Сложение процентов обрезается сотней: потолок скидки — бизнес-правило
+ * магазина, поэтому живёт здесь, а не в сервисе композиции.
  */
 final class Percent
 {
@@ -70,6 +73,37 @@ final class Percent
     public static function fromString(string $value): self
     {
         return new self($value);
+    }
+
+    /**
+     * Нулевой процент: нейтраль сложения и отсутствие скидки.
+     *
+     * @return self процент, равный нулю
+     */
+    public static function zero(): self
+    {
+        return new self('0');
+    }
+
+    /**
+     * Складывает проценты и обрезает сумму сотней.
+     *
+     * Потолок 100 — правило магазина: скидка не может превышать цену.
+     * Результат — новый объект, исходные проценты не меняются.
+     *
+     * @param self $other второе слагаемое
+     *
+     * @return self сумма, не превышающая 100
+     */
+    public function addCapped(self $other): self
+    {
+        $sum = bcadd(num1: $this->value, num2: $other->value, scale: self::SCALE);
+
+        if (bccomp(num1: $sum, num2: '100', scale: self::SCALE) > 0) {
+            return new self('100');
+        }
+
+        return new self($sum);
     }
 
     /**
