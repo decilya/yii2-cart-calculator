@@ -11,12 +11,15 @@ use yii\web\ErrorHandler;
 use yii\web\Response as WebResponse;
 
 /**
- * Отдаёт ошибки API единым JSON-ответом.
+ * Отдаёт ошибки API единым JSON-конвертом, включая 500.
  *
- * Обработчик только формирует ответ, решение о статусе и коде принимает
- * отдельный класс ExceptionHttpMap. Он внедряется через конструктор.
- * Всё, что не является доменным правилом или HTTP-ошибкой, уходит
- * в стандартный обработчик Yii, чтобы не скрывать баги расчёта.
+ * Статус и код решает ExceptionHttpMap, обработчик только рендерит.
+ * Внутренние ошибки (LogicException, ValueError и прочие) тоже уходят
+ * в JSON: клиент API не должен разбирать HTML-страницу ошибки.
+ * Детали внутренней ошибки наружу не отдаются никогда: они пишутся
+ * в лог родительским handleException, клиент видит общее сообщение.
+ *
+ * В консольном приложении веб-ответа нет, обработка уходит родителю.
  */
 final class ApiErrorHandler extends ErrorHandler
 {
@@ -26,12 +29,9 @@ final class ApiErrorHandler extends ErrorHandler
     private ExceptionHttpMap $exceptionMap;
 
     /**
-     * Собирает обработчик с таблицей ошибок.
+     * Собирает обработчик с внедрённой таблицей ошибок.
      *
-     * Yii создаёт компонент через контейнер, поэтому типизированная
-     * зависимость подставляется сама, а конфигурация уходит родителю.
-     *
-     * @param ExceptionHttpMap $exceptionMap таблица соответствия исключений ответам
+     * @param ExceptionHttpMap $exceptionMap таблица соответствий
      * @param array<string, mixed> $config конфигурация компонента Yii
      */
     public function __construct(ExceptionHttpMap $exceptionMap, array $config = [])
@@ -41,12 +41,10 @@ final class ApiErrorHandler extends ErrorHandler
     }
 
     /**
-     * Формирует ответ на пойманное исключение.
+     * Отрисовывает исключение единым JSON-ответом.
      *
-     * Единый JSON отдаём только в веб-приложении: в консоли компонент
-     * response другой, и формат ответа там не имеет смысла. Проверка
-     * типа приложения заодно сужает тип для статического анализа:
-     * в описаниях Yii Yii::$app может отсутствовать.
+     * Параметр без типа в сигнатуре — совместимость с родителем Yii2,
+     * фактический тип гарантирован вызовом из handleException.
      *
      * @param Throwable $exception пойманное исключение
      *
@@ -54,23 +52,49 @@ final class ApiErrorHandler extends ErrorHandler
      */
     protected function renderException($exception): void
     {
+        // Граница фреймворка: приложение берём у Yii. Проверка типа
+        // веб-приложения отсекает консоль и сужает тип для статического
+        // анализа: Yii::$app описан как union с null.
         $app = Yii::$app;
 
-        if ($this->exceptionMap->isApiError($exception) && $app instanceof WebApplication) {
-            $response = $app->getResponse();
-            $response->format = WebResponse::FORMAT_JSON;
-            $response->setStatusCode($this->exceptionMap->statusCode($exception));
-            $response->data = [
-                'error' => [
-                    'code' => $this->exceptionMap->errorCode($exception),
-                    'message' => $exception->getMessage(),
-                ],
-            ];
-            $response->send();
+        if (!$app instanceof WebApplication) {
+            parent::renderException($exception);
 
             return;
         }
 
-        parent::renderException($exception);
+        $response = $app->getResponse();
+        $statusCode = $this->exceptionMap->statusCode($exception);
+
+        $response->format = WebResponse::FORMAT_JSON;
+        $response->setStatusCode($statusCode);
+        $response->data = [
+            'error' => [
+                'code' => $this->exceptionMap->errorCode($exception),
+                'message' => $this->messageFor($exception, $statusCode),
+            ],
+        ];
+        $response->send();
+    }
+
+    /**
+     * Текст ошибки для клиента.
+     *
+     * Внутренняя ошибка отдаётся общим сообщением без деталей:
+     * детали уже записаны в лог родительским handleException.
+     * Доменные и HTTP-ошибки несут безопасный текст правила.
+     *
+     * @param Throwable $exception пойманное исключение
+     * @param int $statusCode статус ответа
+     *
+     * @return string сообщение для тела ответа
+     */
+    private function messageFor(Throwable $exception, int $statusCode): string
+    {
+        if ($statusCode === 500) {
+            return 'Внутренняя ошибка сервера.';
+        }
+
+        return $exception->getMessage();
     }
 }

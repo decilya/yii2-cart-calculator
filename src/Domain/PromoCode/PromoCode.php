@@ -11,48 +11,72 @@ use DateTimeImmutable;
 /**
  * Промокод как Value Object.
  *
- * Хранит код, процент скидки, диапазон действия и опциональную
- * минимальную сумму. Минимальная сумма — ?Money: не у всех промокодов
- * есть порог, и подставлять фиктивный ноль было бы искажением данных.
+ * Код, процент, диапазон действия и опциональная минимальная сумма.
+ * minTotal — семантический null: не у всех промокодов есть порог,
+ * фиктивный ноль был бы искажением данных.
  *
- * Границы срока включительны с обеих сторон: промокод действует
- * с 00:00:00 даты начала до 23:59:59 даты окончания. Это зафиксировано
- * в таблице решений README ("Europe/Moscow, границы суток включительно").
+ * Границы срока включительны с обеих сторон: с 00:00:00 даты начала
+ * до 23:59:59 даты окончания, в поясе магазина. Парсинг строк в даты
+ * делает репозиторий: часовой пояс — настройка, а не инвариант домена.
  *
- * Парсинг строк в даты делает инфраструктурный слой (репозиторий),
- * потому что часовой пояс — настройка, а не инвариант домена.
- *
- * Все поля открыты как public readonly, геттеры-прокладки не заведены.
+ * Свойства объявлены сверху, присваивание в теле конструктора.
  */
 final readonly class PromoCode
 {
+    /**
+     * @var string код промокода, например WINTER10
+     */
+    public string $code;
 
     /**
-     * @param string $code код промокода, например WINTER10
+     * @var Percent процент скидки
+     */
+    public Percent $percent;
+
+    /**
+     * @var DateTimeImmutable начало действия включительно
+     */
+    public DateTimeImmutable $dateFrom;
+
+    /**
+     * @var DateTimeImmutable конец действия включительно
+     */
+    public DateTimeImmutable $dateTo;
+
+    /**
+     * @var ?Money минимальная сумма корзины, null если порога нет
+     */
+    public ?Money $minTotal;
+
+    /**
+     * Собирает промокод из проверенных значений.
+     *
+     * @param string $code код промокода
      * @param Percent $percent процент скидки
      * @param DateTimeImmutable $dateFrom начало действия включительно
      * @param DateTimeImmutable $dateTo конец действия включительно
-     * @param ?Money $minTotal минимальная сумма корзины, null если порога нет
+     * @param ?Money $minTotal минимальная сумма, null если порога нет
      */
     public function __construct(
-        public string $code,
-        public Percent $percent,
-        public DateTimeImmutable $dateFrom,
-        public DateTimeImmutable $dateTo,
-        public ?Money $minTotal
+        string $code,
+        Percent $percent,
+        DateTimeImmutable $dateFrom,
+        DateTimeImmutable $dateTo,
+        ?Money $minTotal
     ) {
+        $this->code = $code;
+        $this->percent = $percent;
+        $this->dateFrom = $dateFrom;
+        $this->dateTo = $dateTo;
+        $this->minTotal = $minTotal;
     }
 
     /**
      * Проверяет, активен ли промокод в заданный момент.
      *
-     * Сравнивает текущее время с диапазоном [dateFrom, dateTo].
-     * Границы включительны: если сейчас ровно dateFrom или dateTo —
-     * промокод считается активным.
-     *
      * @param DateTimeImmutable $now момент проверки
      *
-     * @return bool true, если промокод активен в заданный момент
+     * @return bool true, если момент лежит в диапазоне включительно
      */
     public function isActiveAt(DateTimeImmutable $now): bool
     {

@@ -7,32 +7,43 @@ namespace Dancecolor\Cart\Domain\Catalog;
 /**
  * Категория каталога как Value Object.
  *
- * Категория - узел дерева: у неё есть идентификатор, опциональный
- * родитель и флаг скрытости. Акции применяются к категории и
- * наследуются вниз по дереву, поэтому parentId участвует в обходе
- * при поиске применимой акции для товара.
+ * Узел дерева: идентификатор, опциональный родитель и флаг скрытости.
+ * Акции наследуются вниз по дереву, поэтому parentId участвует в обходе.
  *
- * parentId - единственный оправданный null в домене: корневая
- * категория не имеет родителя, и подставлять фиктивный идентификатор
- * было бы искажением данных. Тип ?CategoryId явно это выражает.
+ * parentId — семантический null: корневая категория не имеет родителя,
+ * фиктивный идентификатор был бы искажением данных. Скрытая категория
+ * не даёт свою акцию товарам, но товар из продажи не исчезает.
  *
- * Скрытая категория (hidden = true) не даёт свою акцию товарам,
- * но сам товар из продажи не исчезает: это правило зафиксировано
- * в таблице решений README.
- *
- * Все поля открыты как public readonly, геттеры-прокладки не заведены.
+ * Свойства объявлены сверху, присваивание в теле конструктора.
  */
 final readonly class Category
 {
     /**
+     * @var CategoryId идентификатор категории
+     */
+    public CategoryId $id;
+
+    /**
+     * @var ?CategoryId идентификатор родителя, null для корневой
+     */
+    public ?CategoryId $parentId;
+
+    /**
+     * @var bool признак скрытой категории
+     */
+    public bool $hidden;
+
+    /**
+     * Собирает категорию из проверенных значений.
+     *
      * @param CategoryId $id идентификатор категории
-     * @param ?CategoryId $parentId идентификатор родителя, null для корневой
+     * @param ?CategoryId $parentId идентификатор родителя, null для корня
      * @param bool $hidden признак скрытой категории
      */
-    public function __construct(
-        public CategoryId $id,
-        public ?CategoryId $parentId = null,
-        public bool $hidden = false
-    ) {
+    public function __construct(CategoryId $id, ?CategoryId $parentId = null, bool $hidden = false)
+    {
+        $this->id = $id;
+        $this->parentId = $parentId;
+        $this->hidden = $hidden;
     }
 }

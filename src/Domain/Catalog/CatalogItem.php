@@ -9,34 +9,74 @@ use Dancecolor\Cart\Domain\Money\Money;
 /**
  * Товар каталога как Value Object.
  *
- * Хранит данные, необходимые для расчёта корзины: артикул, название,
- * цену, юрлицо-продавца и набор категорий. Категории участвуют в выборе
- * применимой акции, юрлицо - в разбивке оплаты на два платежа.
+ * Хранит данные для расчёта корзины: артикул, название, цену,
+ * юрлицо-продавца и набор категорий. Категории участвуют в выборе
+ * применимой акции, юрлицо — в разбивке оплаты на два платежа.
  *
- * Поле isGift отличает подарочный товар от обычного: подарок добавляется
- * в корзину как строка с нулевой ценой и не участвует в порогах скидок
- * и бесплатной доставки. По умолчанию false, потому что большинство
- * товаров в каталоге - обычные.
+ * isGift отличает подарочный товар: подарок добавляется строкой
+ * с нулевой ценой и не участвует в порогах скидок и доставки.
  *
- * Все поля открыты как public readonly, геттеры-прокладки не заведены.
+ * Инварианты полей проверяются на границе загрузки каталога,
+ * здесь повторных проверок нет: объект собирает уже проверенные значения.
+ *
+ * Свойства объявлены сверху и присваиваются в теле конструктора,
+ * property promotion не используется по конвенции проекта.
  */
 final readonly class CatalogItem
 {
     /**
+     * @var Sku артикул товара
+     */
+    public Sku $sku;
+
+    /**
+     * @var string название для отображения
+     */
+    public string $title;
+
+    /**
+     * @var Money цена в рублях
+     */
+    public Money $price;
+
+    /**
+     * @var LegalEntityId юрлицо-продавец
+     */
+    public LegalEntityId $legalEntityId;
+
+    /**
+     * @var CategoryId[] категории, в которые входит товар
+     */
+    public array $categoryIds;
+
+    /**
+     * @var bool признак подарочного товара
+     */
+    public bool $isGift;
+
+    /**
+     * Собирает товар из проверенных значений.
+     *
      * @param Sku $sku артикул товара
      * @param string $title название для отображения
      * @param Money $price цена в рублях
      * @param LegalEntityId $legalEntityId юрлицо-продавец
-     * @param CategoryId[] $categoryIds категории, в которые входит товар
+     * @param CategoryId[] $categoryIds категории товара
      * @param bool $isGift признак подарочного товара
      */
     public function __construct(
-        public Sku $sku,
-        public string $title,
-        public Money $price,
-        public LegalEntityId $legalEntityId,
-        public array $categoryIds,
-        public bool $isGift = false
+        Sku $sku,
+        string $title,
+        Money $price,
+        LegalEntityId $legalEntityId,
+        array $categoryIds,
+        bool $isGift = false
     ) {
+        $this->sku = $sku;
+        $this->title = $title;
+        $this->price = $price;
+        $this->legalEntityId = $legalEntityId;
+        $this->categoryIds = $categoryIds;
+        $this->isGift = $isGift;
     }
 }

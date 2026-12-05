@@ -12,28 +12,51 @@ use DateTimeImmutable;
  * Акция категории как Value Object.
  *
  * Привязывает процент скидки к категории и диапазону действия.
- * Границы срока включительны с обеих сторон, как у промокода: акция
- * действует с 00:00:00 даты начала до 23:59:59 даты окончания.
+ * Границы включительны с обеих сторон, как у промокода. Парсинг дат
+ * делает репозиторий каталога: пояс — настройка, не инвариант домена.
  *
- * Парсинг строк в даты делает инфраструктурный слой (репозиторий
- * каталога), потому что часовой пояс - настройка, а не инвариант домена.
- *
- * Все поля открыты как public readonly, геттеры-прокладки не заведены.
+ * Свойства объявлены сверху, присваивание в теле конструктора.
  */
 final readonly class CategoryPromotion
 {
     /**
-     * @param CategoryId $categoryId категория, к которой привязана акция
+     * @var CategoryId категория, к которой привязана акция
+     */
+    public CategoryId $categoryId;
+
+    /**
+     * @var Percent процент скидки
+     */
+    public Percent $percent;
+
+    /**
+     * @var DateTimeImmutable начало действия включительно
+     */
+    public DateTimeImmutable $dateFrom;
+
+    /**
+     * @var DateTimeImmutable конец действия включительно
+     */
+    public DateTimeImmutable $dateTo;
+
+    /**
+     * Собирает акцию из проверенных значений.
+     *
+     * @param CategoryId $categoryId категория акции
      * @param Percent $percent процент скидки
      * @param DateTimeImmutable $dateFrom начало действия включительно
      * @param DateTimeImmutable $dateTo конец действия включительно
      */
     public function __construct(
-        public CategoryId $categoryId,
-        public Percent $percent,
-        public DateTimeImmutable $dateFrom,
-        public DateTimeImmutable $dateTo
+        CategoryId $categoryId,
+        Percent $percent,
+        DateTimeImmutable $dateFrom,
+        DateTimeImmutable $dateTo
     ) {
+        $this->categoryId = $categoryId;
+        $this->percent = $percent;
+        $this->dateFrom = $dateFrom;
+        $this->dateTo = $dateTo;
     }
 
     /**
@@ -41,7 +64,7 @@ final readonly class CategoryPromotion
      *
      * @param DateTimeImmutable $now момент проверки
      *
-     * @return bool true, если акция активна в заданный момент
+     * @return bool true, если момент лежит в диапазоне включительно
      */
     public function isActiveAt(DateTimeImmutable $now): bool
     {
