@@ -17,6 +17,7 @@ use Dancecolor\Cart\Domain\Money\Percent;
 use Dancecolor\Cart\Tests\Support\FakeCatalogRepository;
 use DateTimeImmutable;
 use DateTimeZone;
+use LogicException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -39,8 +40,10 @@ final class CategoryDiscountResolverTest extends TestCase
 
     private DiscountResolver $resolver;
 
+
     /**
      * Инициализирует пояс Москвы, фиксированный момент и резолвер.
+     * @throws \Exception
      */
     protected function setUp(): void
     {
@@ -155,6 +158,27 @@ final class CategoryDiscountResolverTest extends TestCase
 
         self::assertNotNull($percent);
         self::assertTrue($percent->equals(Percent::fromString('10')));
+    }
+
+    /**
+     * Регрессия: циклическая ссылка parent_id обнаруживается при обходе
+     * и бросает LogicException, а не зацикливает расчёт.
+     */
+    public function testCyclicParentReferenceThrows(): void
+    {
+        $repository = new FakeCatalogRepository(
+            categories: [
+                new Category(id: CategoryId::fromString('nutrition')),
+                new Category(id: CategoryId::fromString('a'), parentId: CategoryId::fromString('b')),
+                new Category(id: CategoryId::fromString('b'), parentId: CategoryId::fromString('a')),
+            ]
+        );
+        $resolver = new CategoryDiscountResolver($repository);
+        $catalogItem = $this->item([CategoryId::fromString('a')]);
+
+        $this->expectException(LogicException::class);
+
+        $resolver->resolveForItem($catalogItem, [$this->promotion('nutrition', '10')], $this->now);
     }
 
     /**

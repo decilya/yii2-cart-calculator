@@ -135,19 +135,19 @@ final class Money
     }
 
     /**
-     * Умножает сумму на целое количество строкой.
+     * Умножает сумму на целое количество.
      *
-     * Количество валидируется на границе запроса, здесь повторной
-     * проверки нет: bcmul бросит ValueError на нечисловом количестве,
-     * конструктор отвергает отрицательный результат.
+     * Количество — целое домена, не деньги: принимается int и приводится
+     * к строке только на входе bcmath. Диапазон проверяется на границе
+     * запроса, отрицательный результат конструктор отвергнет.
      *
-     * @param string $quantity целое положительное количество строкой
+     * @param int $quantity целое положительное количество
      *
      * @return self сумма, умноженная на количество
      */
-    public function multiplyByQuantity(string $quantity): self
+    public function multiplyByQuantity(int $quantity): self
     {
-        return new self(bcmul(num1: $this->amount, num2: $quantity, scale: self::SCALE));
+        return new self(bcmul(num1: $this->amount, num2: (string)$quantity, scale: self::SCALE));
     }
 
     /**

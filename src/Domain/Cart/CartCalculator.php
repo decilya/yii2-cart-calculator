@@ -133,7 +133,7 @@ final class CartCalculator
                 );
             }
 
-            $base = $catalogItem->price->multiplyByQuantity((string)$cartLine->quantity);
+            $base = $catalogItem->price->multiplyByQuantity($cartLine->quantity);
             $categoryPercent = $this->discountResolver->resolveForItem($catalogItem, $promotions, $now);
             $linePercent = $composition->compose($registeredDiscount, $categoryPercent, $promoPercent);
 

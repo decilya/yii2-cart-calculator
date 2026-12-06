@@ -6,7 +6,6 @@ namespace Dancecolor\Cart\Http\Controller\V1;
 
 use Dancecolor\Cart\Domain\Cart\CartCalculation;
 use Dancecolor\Cart\Domain\Cart\CartCalculator;
-use Dancecolor\Cart\Domain\Money\Percent;
 use Dancecolor\Cart\Http\Form\CalculateCartForm;
 use Yii;
 use yii\filters\ContentNegotiator;
@@ -141,7 +140,7 @@ final class CartController extends Controller
                 'unit_price' => $line->unitPrice->toRublesString(),
                 'quantity' => $line->quantity,
                 'base' => $line->base->toRublesString(),
-                'discount_percent' => $this->presentPercent($line->discountPercent),
+                'discount_percent' => $line->discountPercent->toTrimmedString(),
                 'discount' => $line->discount->toRublesString(),
                 'total' => $line->total->toRublesString(),
                 'is_gift' => $line->isGift,
@@ -165,20 +164,5 @@ final class CartController extends Controller
             'grand_total' => $calculation->grandTotal->toRublesString(),
             'payments' => $presentedPayments,
         ];
-    }
-
-    /**
-     * Процент для ответа: нормализованное значение без хвостовых нулей.
-     *
-     * Нули убираются строкой, а не масштабом: "25.000000" становится "25",
-     * "7.500000" — "7.5", точность не теряется и усечения нет.
-     *
-     * @param Percent $percent применённый процент
-     *
-     * @return string процент для ответа API
-     */
-    private function presentPercent(Percent $percent): string
-    {
-        return rtrim(rtrim($percent->value, '0'), '.');
     }
 }

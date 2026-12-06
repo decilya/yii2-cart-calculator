@@ -36,7 +36,7 @@ final class MoneyTest extends TestCase
      */
     public function testMultiplyByQuantity(): void
     {
-        $line = Money::fromString('2490')->multiplyByQuantity('2');
+        $line = Money::fromString('2490')->multiplyByQuantity(2);
 
         self::assertSame(Money::fromString('4980')->amount, $line->amount);
     }
@@ -56,7 +56,7 @@ final class MoneyTest extends TestCase
      */
     public function testMultiplyByPercent(): void
     {
-        $base = Money::fromString('2490')->multiplyByQuantity('2');
+        $base = Money::fromString('2490')->multiplyByQuantity(2);
         $discount = $base->multiplyByPercent(Percent::fromString('15'));
 
         self::assertSame(Money::fromString('747')->amount, $discount->amount);
@@ -202,5 +202,16 @@ final class MoneyTest extends TestCase
         $this->expectException(LogicException::class);
 
         Money::fromString('0.0000001');
+    }
+
+    /**
+     * Формат процента для ответа: без хвостовых нулей, без усечения.
+     */
+    public function testPercentToTrimmedString(): void
+    {
+        self::assertSame('25', Percent::fromString('25')->toTrimmedString());
+        self::assertSame('7.5', Percent::fromString('7.5')->toTrimmedString());
+        self::assertSame('0', Percent::zero()->toTrimmedString());
+        self::assertSame('100', Percent::fromString('100')->toTrimmedString());
     }
 }

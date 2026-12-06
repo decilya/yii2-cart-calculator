@@ -132,4 +132,17 @@ final class Percent
     {
         return bccomp(num1: $this->value, num2: $other->value, scale: self::SCALE) === 1;
     }
+
+    /**
+     * Значение для ответа API без хвостовых нулей.
+     *
+     * "25.000000" становится "25", "7.500000" — "7.5": нули убираются
+     * строкой, точность не теряется и усечения нет.
+     *
+     * @return string процент без хвостовых нулей
+     */
+    public function toTrimmedString(): string
+    {
+        return rtrim(rtrim($this->value, '0'), '.');
+    }
 }

@@ -49,6 +49,6 @@ smoke-cart:
 		-H 'Content-Type: application/json' \
 		-d '{"lines":[{"sku":"WHEY-1KG","quantity":1}],"registered":true,"promo_code":"WINTER10","delivery_type":"standard"}'
 
-init: up composer-install test smoke
+init: up composer-install test smoke smoke-cart
 
 check: test stan
