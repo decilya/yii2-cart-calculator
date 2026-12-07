@@ -8,6 +8,7 @@ use Dancecolor\Cart\Domain\Cart\CalculateCartCommand;
 use Dancecolor\Cart\Domain\Cart\CartLine;
 use Dancecolor\Cart\Domain\Cart\DeliveryType;
 use Dancecolor\Cart\Domain\Catalog\Sku;
+use LogicException;
 use yii\base\Model;
 
 /**
@@ -32,19 +33,28 @@ final class CalculateCartForm extends Model
     public $lines = null;
 
     /**
-     * @var mixed сырой флаг зарегистрированного; strict-правило отвергает не-bool
+     * @var mixed сырой флаг зарегистрированного; strict-правило отвергает не-bool.
+     *            Упрощение тестового: флаг приходит из тела запроса без аутентификации.
+     *            В реальном проекте признак зарегистрированности берётся из сессии
+     *            пользователя, а не из тела — клиентскому утверждению здесь верить нельзя.
      */
     public $registered = false;
 
     /**
-     * @var ?string код промокода, null если не передан или пуст
+     * @var mixed сырой код промокода; тип проверяет string-правило, а не load.
+     *            Типизированное свойство бросало бы TypeError до валидации
+     *            (500 вместо 400) на массиве/объекте в теле запроса.
+     *            null здесь осмыслен: "промокод не введён", в домен уходит как ?string.
      */
-    public ?string $promo_code = null;
+    public $promo_code = null;
 
     /**
-     * @var string тип доставки: standard или express
+     * @var mixed сырой тип доставки; required + strict in отвергают пропуск
+     *            поля, null и любой тип кроме строк 'standard'/'express'.
+     *            Дефолт null — маркер "поле не передано", чтобы required реально
+     *            срабатывал; в домен null не попадает (toCommand бросит LogicException).
      */
-    public string $delivery_type = 'standard';
+    public $delivery_type = null;
 
     /**
      * Правила валидации и нормализации тела запроса.
@@ -60,7 +70,7 @@ final class CalculateCartForm extends Model
             [['promo_code'], 'string', 'max' => 64],
             [['promo_code'], 'filter', 'filter' => [$this, 'normalizePromoCode']],
             [['delivery_type'], 'required'],
-            [['delivery_type'], 'in', 'range' => ['standard', 'express']],
+            [['delivery_type'], 'in', 'range' => ['standard', 'express'], 'strict' => true],
         ];
     }
 
@@ -137,18 +147,31 @@ final class CalculateCartForm extends Model
      */
     public function toCommand(): CalculateCartCommand
     {
+        // toCommand() вызывается только после успешного validate(). Проверки
+        // ниже — не подстраховка, а падение при нарушении контракта: вызов до
+        // валидации — баг сборщика, он обязан бросить LogicException, а не молча
+        // превратить мусор в null, false или пустую корзину.
+        if (!is_array($this->lines)) {
+            throw new LogicException('toCommand() вызван до validate(): строки корзины не проверены.');
+        }
+        if (!is_bool($this->registered)) {
+            throw new LogicException('toCommand() вызван до validate(): флаг registered не проверен.');
+        }
+        if ($this->promo_code !== null && !is_string($this->promo_code)) {
+            throw new LogicException('toCommand() вызван до validate(): промокод не проверен.');
+        }
+        if (!is_string($this->delivery_type)) {
+            throw new LogicException('toCommand() вызван до validate(): тип доставки не проверен.');
+        }
+
         $cartLines = [];
-        // Валидация гарантирует, что lines — массив; is_array нужен
-        // только статическому анализу, который не видит контракт validate().
-        if (is_array($this->lines)) {
-            foreach ($this->lines as $line) {
-                $cartLines[] = new CartLine(Sku::fromString($line['sku']), (int)$line['quantity']);
-            }
+        foreach ($this->lines as $line) {
+            $cartLines[] = new CartLine(Sku::fromString($line['sku']), (int)$line['quantity']);
         }
 
         return new CalculateCartCommand(
             $cartLines,
-            (bool)$this->registered,
+            $this->registered,
             $this->promo_code,
             DeliveryType::from($this->delivery_type)
         );

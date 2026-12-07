@@ -16,6 +16,7 @@ use Dancecolor\Cart\Infrastructure\Catalog\JsonCatalogRepository;
 use Dancecolor\Cart\Infrastructure\Clock\SystemClock;
 use Dancecolor\Cart\Infrastructure\Config\JsonSettingsLoader;
 use Dancecolor\Cart\Infrastructure\PromoCode\JsonPromoCodeRepository;
+use InvalidArgumentException;
 use Psr\Clock\ClockInterface;
 use Yii;
 use yii\base\Application;
@@ -67,7 +68,18 @@ final class DomainBootstrap implements BootstrapInterface
             /** @var Settings $settings */
             $settings = $container->get(Settings::class);
 
-            return new JsonCatalogRepository($root . '/data/catalog.json', $settings->timezone);
+            $catalogRepository = new JsonCatalogRepository($root . '/data/catalog.json', $settings->timezone);
+
+            // Подарочный артикул из настроек обязан существовать в каталоге:
+            // битая ссылка — ошибка конфигурации, видна на старте, а не 500
+            // на запросе, когда корзина доросла до порога подарка.
+            if ($catalogRepository->findBySku($settings->giftSku) === null) {
+                throw new InvalidArgumentException(
+                    'Подарочный товар из настроек не найден в каталоге: ' . $settings->giftSku->value
+                );
+            }
+
+            return $catalogRepository;
         });
 
         $container->set(PromoCodeRepository::class, static function () use ($container, $root): PromoCodeRepository {

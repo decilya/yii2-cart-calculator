@@ -205,6 +205,58 @@ final class JsonCatalogRepositoryTest extends TestCase
     }
 
     /**
+     * Регрессия ревью: цикл parent_id — ошибка конфигурации, падает
+     * при загрузке, а не LogicException'ом резолвера уже на запросе.
+     */
+    public function testCyclicParentReferenceIsRejectedOnLoad(): void
+    {
+        $this->writeCatalog('{"categories":[{"id":"a","parent_id":"b"},{"id":"b","parent_id":"a"}],"category_promotions":[],"items":[]}');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->repository();
+    }
+
+    /**
+     * Регрессия ревью: категория — родитель самой себе, цикл длины 1,
+     * отвергается при загрузке.
+     */
+    public function testSelfParentReferenceIsRejectedOnLoad(): void
+    {
+        $this->writeCatalog('{"categories":[{"id":"a","parent_id":"a"}],"category_promotions":[],"items":[]}');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->repository();
+    }
+
+    /**
+     * Регрессия: цена с дробью мельче копейки — ошибка конфигурации.
+     * Деньги на входе максимум с двумя знаками, шесть знаков Money — для расчёта.
+     */
+    public function testSubKopeckPriceIsRejected(): void
+    {
+        $this->writeCatalog('{"categories":[],"category_promotions":[],"items":[{"sku":"WHEY-1KG","title":"Протеин","price":"949.055","legal_entity_id":"nutrition","category_ids":[]}]}');
+
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->repository();
+    }
+
+    /**
+     * Цена с двумя знаками (копейки) легальна и доходит до Money без потерь.
+     */
+    public function testTwoDecimalPriceIsAccepted(): void
+    {
+        $this->writeCatalog('{"categories":[],"category_promotions":[],"items":[{"sku":"WHEY-1KG","title":"Протеин","price":"949.05","legal_entity_id":"nutrition","category_ids":[]}]}');
+
+        $catalogItem = $this->repository()->findBySku(Sku::fromString('WHEY-1KG'));
+
+        self::assertNotNull($catalogItem);
+        self::assertTrue($catalogItem->price->equals(Money::fromString('949.05')));
+    }
+
+    /**
      * Собирает репозиторий с поясом магазина.
      *
      * @return JsonCatalogRepository репозиторий над временным файлом

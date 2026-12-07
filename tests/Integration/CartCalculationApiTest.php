@@ -167,4 +167,27 @@ final class CartCalculationApiTest extends TestCase
 
         $app->runAction('v1/cart/calculate');
     }
+
+    /**
+     * Регрессия ревью: null в скалярном поле тела даёт 400 через валидацию
+     * формы, а не TypeError/500 на присваивании в load().
+     * @throws InvalidRouteException
+     */
+    public function testNullDeliveryTypeSurfacesBadRequestNot500(): void
+    {
+        /** @var Application $app */
+        $app = Yii::$app;
+        $app->request->setBodyParams([
+            'lines' => [
+                ['sku' => 'WHEY-1KG', 'quantity' => 1],
+            ],
+            'registered' => false,
+            'promo_code' => null,
+            'delivery_type' => null,
+        ]);
+
+        $this->expectException(BadRequestHttpException::class);
+
+        $app->runAction('v1/cart/calculate');
+    }
 }

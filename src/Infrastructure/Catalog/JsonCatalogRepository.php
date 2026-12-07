@@ -134,6 +134,9 @@ final class JsonCatalogRepository implements CatalogRepository
                     : false;
 
                 $category = new Category($categoryId, $parentId, $hidden);
+                if (isset($this->categories[$category->id->value])) {
+                    throw new InvalidArgumentException('Дубликат идентификатора категории: ' . $category->id->value);
+                }
                 $this->categories[$category->id->value] = $category;
             } catch (Throwable $exception) {
                 throw new InvalidArgumentException(
@@ -174,14 +177,26 @@ final class JsonCatalogRepository implements CatalogRepository
                     $categoryIds[] = CategoryId::fromString($categoryIdValue);
                 }
 
+                // Цена — деньги: на входе максимум копейки (два знака).
+                // Шесть знаков Money — для промежуточных вычислений, не для цен.
+                $price = $this->requireString($catalogEntry, 'price');
+                if (preg_match('/^\d+(\.\d{1,2})?$/', $price) !== 1) {
+                    throw new InvalidArgumentException(
+                        'Цена товара должна быть строкой с максимум двумя знаками после запятой: ' . $price
+                    );
+                }
+
                 $catalogItem = new CatalogItem(
                     Sku::fromString($this->requireString($catalogEntry, 'sku')),
                     $title,
-                    Money::fromString($this->requireString($catalogEntry, 'price')),
+                    Money::fromString($price),
                     LegalEntityId::fromString($this->requireString($catalogEntry, 'legal_entity_id')),
                     $categoryIds,
                     array_key_exists('is_gift', $catalogEntry) ? $this->requireBool($catalogEntry, 'is_gift') : false
                 );
+                if (isset($this->items[$catalogItem->sku->value])) {
+                    throw new InvalidArgumentException('Дубликат артикула товара: ' . $catalogItem->sku->value);
+                }
                 $this->items[$catalogItem->sku->value] = $catalogItem;
             } catch (Throwable $exception) {
                 throw new InvalidArgumentException(
@@ -309,11 +324,12 @@ final class JsonCatalogRepository implements CatalogRepository
 
     /**
      * Проверяет ссылочную целостность: категории товаров, родители категорий
-     * и категории акций должны существовать. Битая ссылка - ошибка конфигурации.
+     * и категории акций должны существовать, дерево родителей — без циклов.
+     * Битая ссылка и цикл — ошибка конфигурации, падает при загрузке.
      *
      * @return void
      *
-     * @throws InvalidArgumentException если ссылка указывает на несуществующую категорию
+     * @throws InvalidArgumentException если ссылка битая или дерево родителей циклично
      */
     private function validateReferences(): void
     {
@@ -322,6 +338,25 @@ final class JsonCatalogRepository implements CatalogRepository
                 throw new InvalidArgumentException(
                     'Категория ссылается на несуществующего родителя: ' . $category->parentId->value
                 );
+            }
+        }
+
+        // Цикл parent_id — такая же ошибка конфигурации, как битая ссылка:
+        // падает при загрузке, а не LogicException'ом резолвера уже на запросе.
+        foreach ($this->categories as $category) {
+            $visited = [];
+            $current = $category;
+            while ($current !== null) {
+                $key = $current->id->value;
+                if (isset($visited[$key])) {
+                    throw new InvalidArgumentException(
+                        'Циклическая ссылка parent_id в дереве категорий: ' . $key
+                    );
+                }
+                $visited[$key] = true;
+                $current = $current->parentId !== null
+                    ? ($this->categories[$current->parentId->value] ?? null)
+                    : null;
             }
         }
 

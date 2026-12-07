@@ -18,7 +18,7 @@ const { data: initialData, error: initialError } = await useFetch<CartCalculatio
     { method: 'POST', body: form, watch: false }
 )
 
-const calculation = ref<CartCalculation | null>(initialData.value)
+const calculation = ref<CartCalculation | null>(initialData.value ?? null)
 const errorMessage = ref<string | null>(
     initialError.value ? extractMessage(initialError.value) : null
 )

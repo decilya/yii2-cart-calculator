@@ -81,7 +81,10 @@ final class CalculateCartFormTest extends TestCase
      */
     public function testNumericStringQuantityIsAccepted(): void
     {
-        $form = $this->form(['lines' => [['sku' => 'WHEY-1KG', 'quantity' => '3']]]);
+        $form = $this->form([
+            'lines' => [['sku' => 'WHEY-1KG', 'quantity' => '3']],
+            'delivery_type' => 'standard',
+        ]);
 
         self::assertTrue($form->validate());
         self::assertSame(3, $form->toCommand()->lines[0]->quantity);
@@ -106,6 +109,7 @@ final class CalculateCartFormTest extends TestCase
         $blankForm = $this->form([
             'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
             'promo_code' => '  ',
+            'delivery_type' => 'standard',
         ]);
         self::assertTrue($blankForm->validate());
         self::assertNull($blankForm->toCommand()->promoCode);
@@ -113,6 +117,7 @@ final class CalculateCartFormTest extends TestCase
         $spacedForm = $this->form([
             'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
             'promo_code' => '  WINTER10  ',
+            'delivery_type' => 'standard',
         ]);
         self::assertTrue($spacedForm->validate());
         self::assertSame('WINTER10', $spacedForm->toCommand()->promoCode);
@@ -145,6 +150,80 @@ final class CalculateCartFormTest extends TestCase
 
         self::assertFalse($form->validate());
         self::assertArrayHasKey('registered', $form->errors);
+    }
+
+    /**
+     * Регрессия ревью: массив/объект в promo_code даёт ошибку валидации
+     * (400 на границе), а не TypeError на присваивании в load() (500).
+     */
+    public function testNonScalarPromoCodeIsRejectedNotTypeError(): void
+    {
+        $form = $this->form([
+            'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
+            'promo_code' => ['WINTER10'],
+        ]);
+
+        self::assertFalse($form->validate());
+        self::assertArrayHasKey('promo_code', $form->errors);
+    }
+
+    /**
+     * Регрессия ревью: null в delivery_type — ошибка валидации, не TypeError.
+     */
+    public function testNullDeliveryTypeIsRejectedNotTypeError(): void
+    {
+        $form = $this->form([
+            'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
+            'delivery_type' => null,
+        ]);
+
+        self::assertFalse($form->validate());
+        self::assertArrayHasKey('delivery_type', $form->errors);
+    }
+
+    /**
+     * Регрессия ревью: массив в delivery_type — ошибка валидации, не TypeError.
+     */
+    public function testNonScalarDeliveryTypeIsRejected(): void
+    {
+        $form = $this->form([
+            'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
+            'delivery_type' => ['standard'],
+        ]);
+
+        self::assertFalse($form->validate());
+        self::assertArrayHasKey('delivery_type', $form->errors);
+    }
+
+    /**
+     * Регрессия ревью: пропуск delivery_type отвергается правилом required,
+     * дефолт свойства не подменяет обязательное поле молчаливым standard.
+     */
+    public function testOmittedDeliveryTypeIsRejected(): void
+    {
+        $form = $this->form([
+            'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
+        ]);
+
+        self::assertFalse($form->validate());
+        self::assertArrayHasKey('delivery_type', $form->errors);
+    }
+
+    /**
+     * Регрессия ревью: скаляры неверного типа отвергаются strict-правилом in.
+     * Loose-сравнение PHP даёт true == 'standard', поэтому strict обязателен.
+     */
+    public function testWrongScalarDeliveryTypeIsRejectedStrictly(): void
+    {
+        foreach ([true, 123, 1.5, 'STANDARD'] as $badValue) {
+            $form = $this->form([
+                'lines' => [['sku' => 'WHEY-1KG', 'quantity' => 1]],
+                'delivery_type' => $badValue,
+            ]);
+
+            self::assertFalse($form->validate(), 'Значение ' . var_export($badValue, true) . ' должно отвергаться');
+            self::assertArrayHasKey('delivery_type', $form->errors);
+        }
     }
 
     /**
