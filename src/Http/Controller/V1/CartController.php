@@ -8,6 +8,7 @@ use Dancecolor\Cart\Domain\Cart\CartCalculation;
 use Dancecolor\Cart\Domain\Cart\CartCalculator;
 use Dancecolor\Cart\Http\Form\CalculateCartForm;
 use Yii;
+use yii\base\InvalidConfigException;
 use yii\filters\ContentNegotiator;
 use yii\filters\VerbFilter;
 use yii\web\Application as WebApplication;
@@ -86,6 +87,7 @@ final class CartController extends Controller
      * @return array<string, mixed> расчёт корзины для JSON-ответа
      *
      * @throws BadRequestHttpException если тело запроса не прошло валидацию
+     * @throws InvalidConfigException
      */
     public function actionCalculate(): array
     {

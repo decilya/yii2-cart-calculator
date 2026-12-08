@@ -169,6 +169,7 @@ final class CalculateCartForm extends Model
             $cartLines[] = new CartLine(Sku::fromString($line['sku']), (int)$line['quantity']);
         }
 
+
         return new CalculateCartCommand(
             $cartLines,
             $this->registered,
