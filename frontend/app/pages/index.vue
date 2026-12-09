@@ -75,6 +75,10 @@ function addLine(): void {
 
         <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
 
+        <p v-if="form.promo_code && calculation && !calculation.promo_code_applied" class="warning">
+            Промокод «{{ form.promo_code }}» принят, но не применился: у товаров уже есть скидка категории.
+        </p>
+
         <section v-if="calculation" class="result-section">
             <table class="result-table">
                 <thead>

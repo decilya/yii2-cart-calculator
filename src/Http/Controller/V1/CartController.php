@@ -163,6 +163,7 @@ final class CartController extends Controller
             'discount_total' => $calculation->discountTotal->toRublesString(),
             'delivery_price' => $calculation->deliveryPrice->toRublesString(),
             'gift_included' => $calculation->giftIncluded,
+            'promo_code_applied' => $calculation->promoCodeApplied,
             'grand_total' => $calculation->grandTotal->toRublesString(),
             'payments' => $presentedPayments,
         ];

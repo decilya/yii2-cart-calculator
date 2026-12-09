@@ -47,6 +47,11 @@ final readonly class CartCalculation
     public bool $giftIncluded;
 
     /**
+     * @var bool применился ли промокод хоть к одной строке
+     */
+    public bool $promoCodeApplied;
+
+    /**
      * @var Money итог заказа: товары плюс доставка
      */
     public Money $grandTotal;
@@ -73,6 +78,7 @@ final readonly class CartCalculation
         Money $discountTotal,
         Money $deliveryPrice,
         bool $giftIncluded,
+        bool $promoCodeApplied,
         Money $grandTotal,
         array $payments
     ) {
@@ -81,6 +87,7 @@ final readonly class CartCalculation
         $this->discountTotal = $discountTotal;
         $this->deliveryPrice = $deliveryPrice;
         $this->giftIncluded = $giftIncluded;
+        $this->promoCodeApplied = $promoCodeApplied;
         $this->grandTotal = $grandTotal;
         $this->payments = $payments;
     }

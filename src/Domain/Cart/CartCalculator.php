@@ -185,6 +185,10 @@ final class CartCalculator
         // Результаты строк для ответа. Подарок добавится сюда же позже.
         $lineResults = [];
 
+        // Флаг: применился ли промокод хоть к одной строке.
+        // Нужен для ответа API, чтобы фронт мог показать предупреждение.
+        $promoCodeApplied = false;
+
         // ── БЛОК 4. ЦИКЛ ПО СТРОКАМ КОРЗИНЫ ────────────────────────────────────
         foreach ($command->lines as $cartLine) {
             // $cartLine->sku — VO Sku (создан формой в toCommand после валидации).
@@ -239,12 +243,19 @@ final class CartCalculator
             $total = $this->roundingPolicy->round($base->subtract($discount));
 
             // Промежуточный итог строки БЕЗ промокода: registered + категория.
-            // Считается только для строк, где промокод реально применяется
-            // (нет категорийной акции), и только ради порога min_total.
+            // Копится по ВСЕМ строкам: порог min_total отвечает на вопрос
+            // 'достаточен ли заказ для промокода', а не 'дал бы промокод скидку'.
+            // Промокод может быть активен по порогу и не дать выгоды, если весь
+            // товар уже под акцией категории — это следствие правила, а не ошибка.
             // Отдельная композиция с null вместо вычитания promoPercent из
             // linePercent: потолок 100 мог обрезать сумму, и разность процентов
             // дала бы неверную базу.
-            if ($promoMinTotal !== null && $linePromoPercent !== null) {
+            // Если промокод применился к этой строке — помечаем.
+            if ($linePromoPercent !== null) {
+                $promoCodeApplied = true;
+            }
+
+            if ($promoMinTotal !== null) {
                 $percentBeforePromo = $composition->compose($registeredDiscount, $categoryPercent, null);
                 $totalBeforePromo = $this->roundingPolicy->round(
                     $base->subtract($base->multiplyByPercent($percentBeforePromo))
@@ -342,6 +353,7 @@ final class CartCalculator
             discountTotal: $discountTotal,
             deliveryPrice: $deliveryPrice,
             giftIncluded: $giftIncluded,
+            promoCodeApplied: $promoCodeApplied,
             grandTotal: $grandTotal,
             payments: $payments
         );

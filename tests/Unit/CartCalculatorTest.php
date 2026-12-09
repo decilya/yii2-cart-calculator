@@ -638,13 +638,14 @@ final class CartCalculatorTest extends TestCase
     }
 
     /**
-     * Порог промокода считается только по строкам, где промокод применяется.
+     * Порог промокода считается по всей корзине до промокода,
+     * даже если промокод не даёт скидки (все товары под акцией категории).
      *
-     * Корзина: товар с акцией 2000 ₽ + товар без акции 1500 ₽.
-     * Промокод с порогом 1800 ₽: применяется только ко второму товару (1500 ₽),
-     * порог не пройден → отказ.
+     * Корзина 2490 + 990 = 3480, порог 1800 — промокод принят,
+     * но скидку не даёт, потому что оба товара под акцией.
+     * Флаг promoCodeApplied = false, ошибки нет.
      */
-    public function testPromoMinTotalCountedOnlyOnApplicableLines(): void
+    public function testPromoMinTotalCountedByWholeCartBeforePromo(): void
     {
         $promoCode = new PromoCode(
             code: 'MIN1800',
@@ -658,25 +659,25 @@ final class CartCalculatorTest extends TestCase
                 new Category(CategoryId::fromString('nutrition')),
                 new Category(CategoryId::fromString('protein'), CategoryId::fromString('nutrition')),
             ],
-            promotions: [$this->promotion('protein', '10')],
+            promotions: [$this->promotion('nutrition', '10')],
             promoCodes: [$promoCode]
         );
         $command = new CalculateCartCommand(
             lines: [
-                new CartLine(Sku::fromString('WHEY-1KG'), 1),  // 2490, с акцией
-                new CartLine(Sku::fromString('CREATINE-300'), 1),  // 990, с акцией (nutrition)
+                new CartLine(Sku::fromString('WHEY-1KG'), 1),      // 2490, с акцией
+                new CartLine(Sku::fromString('CREATINE-300'), 1),   // 990, с акцией (nutrition)
             ],
             registered: false,
             promoCode: 'MIN1800',
             deliveryType: DeliveryType::Standard
         );
 
-        try {
-            $calculator->calculate($command);
-            self::fail('Ожидалось доменное исключение promo_code_min_total_not_reached');
-        } catch (DomainException $exception) {
-            self::assertSame(DomainException::PROMO_CODE_MIN_TOTAL_NOT_REACHED, $exception->errorCode);
-        }
+        $result = $calculator->calculate($command);
+
+        // Промокод принят (3480 >= 1800), но не дал скидки — оба товара под акцией.
+        self::assertFalse($result->promoCodeApplied);
+        // Итог = только категорийная скидка 10%: 2490-10%=2241, 990-10%=891, итого 3132.
+        self::assertTrue($result->goodsTotal->equals(Money::fromString('3132')));
     }
 
     /**
