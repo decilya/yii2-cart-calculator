@@ -454,6 +454,72 @@ final class CartCalculatorTest extends TestCase
     }
 
     /**
+     * Регрессия: числовые id юрлиц не должны ронять расчёт в 500.
+     *
+     * Ключ массива PHP для строки '3' становится int, и LegalEntityId::fromString()
+     * без приведения к строке падает с TypeError. Проверяем, что расчёт проходит
+     * и доставка уходит на юрлицо с большей суммой товаров.
+     */
+    public function testNumericLegalEntityIdsDoNotCrash(): void
+    {
+        $repository = new FakeCatalogRepository(
+            items: [
+                new CatalogItem(
+                    sku: Sku::fromString('A-1'),
+                    title: 'Товар A',
+                    price: Money::fromString('1000'),
+                    legalEntityId: LegalEntityId::fromString('3'),
+                    categoryIds: []
+                ),
+                new CatalogItem(
+                    sku: Sku::fromString('B-2'),
+                    title: 'Товар B',
+                    price: Money::fromString('2000'),
+                    legalEntityId: LegalEntityId::fromString('7'),
+                    categoryIds: []
+                ),
+            ],
+            categories: []
+        );
+        $calculator = new CartCalculator(
+            catalogRepository: $repository,
+            promoCodeRepository: new InMemoryPromoCodeRepository([]),
+            settings: $this->defaultSettings(),
+            discountResolver: new CategoryDiscountResolver($repository),
+            roundingPolicy: new HalfUpToRuble(),
+            clock: $this->clock
+        );
+        $command = new CalculateCartCommand(
+            lines: [new CartLine(Sku::fromString('A-1'), 1), new CartLine(Sku::fromString('B-2'), 1)],
+            registered: false,
+            promoCode: null,
+            deliveryType: DeliveryType::Standard
+        );
+
+        $result = $calculator->calculate($command);
+
+        // 3000 < 5000, доставка 390 на юрлицо '7' (сумма 2000 > 1000).
+        self::assertTrue($result->goodsTotal->equals(Money::fromString('3000')));
+
+        // Ищем платежи напрямую через переменные, без массива с динамическими ключами:
+        // PHPStan не видит ключи '3' и '7' в array<string, Money> даже после assertArrayHasKey.
+        $paymentEntity3 = null;
+        $paymentEntity7 = null;
+        foreach ($result->payments as $payment) {
+            if ($payment->legalEntityId->value === '3') {
+                $paymentEntity3 = $payment->amount;
+            }
+            if ($payment->legalEntityId->value === '7') {
+                $paymentEntity7 = $payment->amount;
+            }
+        }
+        self::assertNotNull($paymentEntity3);
+        self::assertNotNull($paymentEntity7);
+        self::assertTrue($paymentEntity3->equals(Money::fromString('1000')));
+        self::assertTrue($paymentEntity7->equals(Money::fromString('2390')));
+    }
+
+    /**
      * Собирает калькулятор с дублями репозиториев.
      *
      * @param Category[] $categories категории дерева

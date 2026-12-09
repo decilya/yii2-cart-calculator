@@ -476,7 +476,7 @@ final class CartCalculator
 
         foreach ($entityTotals as $entityKey => $total) {
             if ($total->greaterThan($mainTotal)
-                || ($total->equals($mainTotal) && ($mainEntityId === null || strcmp($entityKey, $mainEntityId) < 0))
+                || ($total->equals($mainTotal) && ($mainEntityId === null || strcmp((string)$entityKey, (string)$mainEntityId) < 0))
             ) {
                 $mainEntityId = $entityKey;
                 $mainTotal = $total;
@@ -486,7 +486,7 @@ final class CartCalculator
         $payments = [];
         foreach ($entityTotals as $entityKey => $total) {
             $amount = ($entityKey === $mainEntityId) ? $total->add($deliveryPrice) : $total;
-            $payments[] = new Payment(LegalEntityId::fromString($entityKey), $amount);
+            $payments[] = new Payment(LegalEntityId::fromString((string)$entityKey), $amount);
         }
 
         return $payments;
