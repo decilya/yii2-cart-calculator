@@ -17,6 +17,9 @@
         {"sku": "VIT-C-60", "title": "Витамин C, 60 капсул", "price": "590", "legal_entity_id": "nutrition", "category_ids": ["vitamins"]},
         {"sku": "TSHIRT-M", "title": "Футболка Dancecolor, M", "price": "1490", "legal_entity_id": "merch", "category_ids": ["clothes"]},
         {"sku": "CAP-01", "title": "Кепка Dancecolor", "price": "890", "legal_entity_id": "merch", "category_ids": ["merch"]},
-        {"sku": "SHAKER-01", "title": "Шейкер Dancecolor", "price": "390", "legal_entity_id": "merch", "category_ids": ["merch"], "is_gift": true}
+        {"sku": "SHAKER-01", "title": "Шейкер Dancecolor", "price": "390", "legal_entity_id": "merch", "category_ids": ["merch"], "is_gift": true},
+        {"sku": "SHAKER-0", "title": "Шейкер Dancecolor", "price": "400", "legal_entity_id": "merch", "category_ids": ["merch"], "is_gift": true}
+
+
     ]
 }
