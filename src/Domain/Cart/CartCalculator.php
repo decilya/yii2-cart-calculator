@@ -163,9 +163,20 @@ final class CartCalculator
         // Money::zero() = "0.000000" (нормализованные шесть знаков).
         $baseTotal = Money::zero();
 
-        // Итог товаров = сумма строк ПОСЛЕ скидок и округления.
-        // Это "источник правды" для порогов подарка/доставки и мин-суммы промо.
+        // Итог товаров = сумма строк ПОСЛЕ всех скидок и округления.
+        // Это "источник правды" для порогов подарка и доставки.
         $goodsTotal = Money::zero();
+
+        // Порог промокода: null, если промокода нет или порога у него нет.
+        // Нужен, чтобы не считать промежуточную сумму, когда проверять нечего.
+        $promoMinTotal = $resolvedPromoCode?->minTotal;
+
+        // Сумма товаров ПОСЛЕ акций и скидки зарегистрированного, но ДО промокода.
+        // База для порога min_total: промокод не должен опускать сумму ниже
+        // собственного порога и тем самым отменять себя. Строки округляются,
+        // потому что порог сравнивается с рублёвой суммой, которую покупатель
+        // увидел бы без промокода. В ответ эта сумма не попадает.
+        $goodsTotalBeforePromo = Money::zero();
 
         // Суммы товаров по юрлицам: ключ — строка legal_entity_id ("nutrition"/"merch"),
         // значение — VO Money. Нужны для разбивки платежей и тай-брейка доставки.
@@ -223,6 +234,19 @@ final class CartCalculator
             // и итог корзины перестанет равняться сумме строк.
             $total = $this->roundingPolicy->round($base->subtract($discount));
 
+            // Промежуточный итог строки БЕЗ промокода: registered + категория.
+            // Считается только ради порога min_total и в ответ не попадает.
+            // Отдельная композиция с null вместо вычитания promoPercent из
+            // linePercent: потолок 100 мог обрезать сумму, и разность процентов
+            // дала бы неверную базу.
+            if ($promoMinTotal !== null) {
+                $percentBeforePromo = $composition->compose($registeredDiscount, $categoryPercent, null);
+                $totalBeforePromo = $this->roundingPolicy->round(
+                    $base->subtract($base->multiplyByPercent($percentBeforePromo))
+                );
+                $goodsTotalBeforePromo = $goodsTotalBeforePromo->add($totalBeforePromo);
+            }
+
             // Read-модель строки для ответа. Все денежные поля — VO Money,
             // процент — VO Percent; контроллер позже вызовет toRublesString()/
             // toTrimmedString() для форматирования. isGift=false: подарок
@@ -257,13 +281,14 @@ final class CartCalculator
         }
 
         // ── БЛОК 5. МИН-СУММА ПРОМОКОДА ────────────────────────────────────────
-        // Проверяется ПОСЛЕ цикла: нужен посчитанный goodsTotal.
-        // Считается по итогу товаров ПОСЛЕ скидок и БЕЗ доставки —
-        // иначе клиент проходил бы порог "честной" ценой, а платил меньше,
-        // или доставка искусственно дотягивала бы до порога.
+        // Проверяется ПОСЛЕ цикла: нужна посчитанная сумма.
+        // База проверки — сумма строк после акций и скидки зарегистрированного,
+        // но ДО промокода, без доставки. Порог отвечает на вопрос "тянет ли
+        // корзина на промокод", а не "не уронил ли промокод корзину ниже порога".
+        // Уход итога ниже порога после применения промокода — норма.
+        // Граница включительна: ровно порог проходит, ждать порог плюс рубль не нужно.
         // Если промокода нет или minTotal === null — метод сразу return (норма).
-        // Иначе при goodsTotal < minTotal → DomainException PROMO_CODE_MIN_TOTAL_NOT_REACHED (422).
-        $this->assertPromoMinTotal($resolvedPromoCode, $goodsTotal);
+        $this->assertPromoMinTotal($resolvedPromoCode, $goodsTotalBeforePromo);
 
         // ── БЛОК 6. ПОДАРОК ────────────────────────────────────────────────────
         // Порог сравнивается с goodsTotal ДО добавления подарка:
@@ -355,22 +380,27 @@ final class CartCalculator
     }
 
     /**
-     * Проверяет минимальную сумму промокода по итогу обычных строк.
+     * Проверяет минимальную сумму промокода по корзине до промокода.
+     *
+     * База проверки — сумма строк после акций и скидки зарегистрированного,
+     * но до применения промокода: иначе промокод опускал бы сумму ниже
+     * собственного порога и отменял себя. Доставка в проверке не участвует.
+     * Граница включительна: сумма, равная порогу, проходит.
      *
      * @param ?PromoCode $resolved промокод или null
-     * @param Money $goodsTotal сумма товаров после скидок и округления
+     * @param Money $goodsTotalBeforePromo сумма товаров после акций, до промокода
      *
      * @return void
      *
      * @throws DomainException если сумма ниже порога промокода
      */
-    private function assertPromoMinTotal(?PromoCode $resolved, Money $goodsTotal): void
+    private function assertPromoMinTotal(?PromoCode $resolved, Money $goodsTotalBeforePromo): void
     {
         if ($resolved === null || $resolved->minTotal === null) {
             return;
         }
 
-        if (!$goodsTotal->greaterThanOrEqual($resolved->minTotal)) {
+        if (!$goodsTotalBeforePromo->greaterThanOrEqual($resolved->minTotal)) {
             // Клиенту нужны рубли с копейками, а не нормализованные шесть знаков.
             throw new DomainException(
                 'Минимальная сумма промокода не достигнута: нужно ' . $resolved->minTotal->toRublesString(),

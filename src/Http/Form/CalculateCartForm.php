@@ -64,13 +64,17 @@ final class CalculateCartForm extends Model
     public function rules(): array
     {
         return [
-            [['lines'], 'required'],
+            [['lines'], 'required', 'message' => 'Строки корзины обязательны.'],
             [['lines'], 'validateLines'],
-            [['registered'], 'boolean', 'trueValue' => true, 'falseValue' => false, 'strict' => true],
-            [['promo_code'], 'string', 'max' => 64],
+            [['registered'], 'boolean', 'trueValue' => true, 'falseValue' => false, 'strict' => true,
+                'message' => 'Признак зарегистрированного покупателя должен быть true или false.'],
+            [['promo_code'], 'string', 'max' => 64,
+                'message' => 'Промокод должен быть строкой.',
+                'tooLong' => 'Промокод не может быть длиннее 64 символов.'],
             [['promo_code'], 'filter', 'filter' => [$this, 'normalizePromoCode']],
-            [['delivery_type'], 'required'],
-            [['delivery_type'], 'in', 'range' => ['standard', 'express'], 'strict' => true],
+            [['delivery_type'], 'required', 'message' => 'Тип доставки обязателен.'],
+            [['delivery_type'], 'in', 'range' => ['standard', 'express'], 'strict' => true,
+                'message' => 'Тип доставки должен быть standard или express.'],
         ];
     }
 
@@ -172,9 +176,9 @@ final class CalculateCartForm extends Model
 
         return new CalculateCartCommand(
             $cartLines,
-            $this->registered,
+            (bool)$this->registered,
             $this->promo_code,
-            DeliveryType::from($this->delivery_type)
+            DeliveryType::from((string)$this->delivery_type)
         );
     }
 }
