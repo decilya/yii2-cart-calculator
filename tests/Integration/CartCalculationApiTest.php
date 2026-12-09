@@ -110,16 +110,20 @@ final class CartCalculationApiTest extends TestCase
         /** @var array<string, mixed> $response */
         $response = $app->runAction('v1/cart/calculate');
 
-        self::assertSame('1868.00', $response['lines'][0]['total']);
-        self::assertSame('25', $response['lines'][0]['discount_percent']);
-        self::assertSame('622.50', $response['lines'][0]['discount']);
-        self::assertSame('1868.00', $response['goods_total']);
-        self::assertSame('622.00', $response['discount_total']);
+        // WHEY-1KG в protein → наследует акцию nutrition 10%.
+        // Промокод WINTER10 (10%) игнорируется (товар с акцией категории).
+        // Итого: 5% registered + 10% категория = 15%.
+        // 2490 - 15% = 2116.5 → 2117 (half-up).
+        self::assertSame('2117.00', $response['lines'][0]['total']);
+        self::assertSame('15', $response['lines'][0]['discount_percent']);
+        self::assertSame('373.50', $response['lines'][0]['discount']);
+        self::assertSame('2117.00', $response['goods_total']);
+        self::assertSame('373.00', $response['discount_total']);
         self::assertSame('390.00', $response['delivery_price']);
         self::assertFalse($response['gift_included']);
-        self::assertSame('2258.00', $response['grand_total']);
+        self::assertSame('2507.00', $response['grand_total']);
         self::assertCount(1, $response['payments']);
-        self::assertSame('2258.00', $response['payments'][0]['amount']);
+        self::assertSame('2507.00', $response['payments'][0]['amount']);
     }
 
     /**

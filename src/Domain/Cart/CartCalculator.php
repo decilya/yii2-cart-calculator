@@ -214,10 +214,14 @@ final class CartCalculator
             // $now передаётся параметром — тот самый единый момент из блока 1.
             $categoryPercent = $this->discountResolver->resolveForItem($catalogItem, $promotions, $now);
 
-            // КОМПОЗИЦИЯ: registered + category + promo, аддитивно, потолок 100.
+            // Промокод не действует на товары с акцией категории.
+            // Если категорийная скидка есть — промокод к этой строке не применяется.
+            $linePromoPercent = ($categoryPercent !== null) ? null : $promoPercent;
+
+            // КОМПОЗИЦИЯ: registered + category + promo (если применим), аддитивно, потолок 100.
             // Внутри: addCapped(category ?? zero) затем addCapped(promo ?? zero).
             // Null превращается в ноль РОВНО здесь. Результат — новый VO Percent.
-            $linePercent = $composition->compose($registeredDiscount, $categoryPercent, $promoPercent);
+            $linePercent = $composition->compose($registeredDiscount, $categoryPercent, $linePromoPercent);
 
             // СКИДКА в деньгах = база × процент.
             // multiplyByPercent: bcmul на scale 12 (6+6, точное произведение),
@@ -235,11 +239,12 @@ final class CartCalculator
             $total = $this->roundingPolicy->round($base->subtract($discount));
 
             // Промежуточный итог строки БЕЗ промокода: registered + категория.
-            // Считается только ради порога min_total и в ответ не попадает.
+            // Считается только для строк, где промокод реально применяется
+            // (нет категорийной акции), и только ради порога min_total.
             // Отдельная композиция с null вместо вычитания promoPercent из
             // linePercent: потолок 100 мог обрезать сумму, и разность процентов
             // дала бы неверную базу.
-            if ($promoMinTotal !== null) {
+            if ($promoMinTotal !== null && $linePromoPercent !== null) {
                 $percentBeforePromo = $composition->compose($registeredDiscount, $categoryPercent, null);
                 $totalBeforePromo = $this->roundingPolicy->round(
                     $base->subtract($base->multiplyByPercent($percentBeforePromo))

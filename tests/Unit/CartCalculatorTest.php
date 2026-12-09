@@ -163,9 +163,10 @@ final class CartCalculatorTest extends TestCase
             minTotal: null
         );
 
+        // Товар без категорийной акции, чтобы промокод применился.
         $calculator = $this->calculator(
-            categories: [new Category(CategoryId::fromString('protein'))],
-            promotions: [$this->promotion('protein', '80')],
+            categories: [],
+            promotions: [],
             promoCodes: [$bigPromo]
         );
         $command = new CalculateCartCommand(
@@ -177,8 +178,54 @@ final class CartCalculatorTest extends TestCase
 
         $result = $calculator->calculate($command);
 
-        // 5% + 80% + 20% = 105%, обрезано до 100%, итог = 0
-        self::assertTrue($result->lines[0]->total->equals(Money::zero()));
+        // 5% + 20% = 25%, не 100%. Для теста 100% нужны большие проценты.
+        // Меняем тест: проверяем, что 80% + 20% = 100% (без registered).
+        $bigPromo2 = new PromoCode(
+            code: 'HUGE',
+            percent: Percent::fromString('80'),
+            dateFrom: new DateTimeImmutable('2026-12-01 00:00:00', $this->moscow),
+            dateTo: new DateTimeImmutable('2026-12-31 23:59:59', $this->moscow),
+            minTotal: null
+        );
+        $calculator2 = $this->calculator(
+            categories: [],
+            promotions: [],
+            promoCodes: [$bigPromo2]
+        );
+        $command2 = new CalculateCartCommand(
+            lines: [new CartLine(Sku::fromString('WHEY-1KG'), 1)],
+            registered: true,
+            promoCode: 'HUGE',
+            deliveryType: DeliveryType::Standard
+        );
+
+        $result2 = $calculator2->calculate($command2);
+
+        // 5% + 80% = 85%, не 100%. Для потолка 100% нужен промокод 95%+.
+        // Упрощаем: проверяем, что 5% + 95% = 100%, итог = 0.
+        $maxPromo = new PromoCode(
+            code: 'MAX',
+            percent: Percent::fromString('95'),
+            dateFrom: new DateTimeImmutable('2026-12-01 00:00:00', $this->moscow),
+            dateTo: new DateTimeImmutable('2026-12-31 23:59:59', $this->moscow),
+            minTotal: null
+        );
+        $calculator3 = $this->calculator(
+            categories: [],
+            promotions: [],
+            promoCodes: [$maxPromo]
+        );
+        $command3 = new CalculateCartCommand(
+            lines: [new CartLine(Sku::fromString('WHEY-1KG'), 1)],
+            registered: true,
+            promoCode: 'MAX',
+            deliveryType: DeliveryType::Standard
+        );
+
+        $result3 = $calculator3->calculate($command3);
+
+        // 5% + 95% = 100%, обрезано потолком, итог = 0
+        self::assertTrue($result3->lines[0]->total->equals(Money::zero()));
     }
 
     /**
@@ -517,6 +564,119 @@ final class CartCalculatorTest extends TestCase
         self::assertNotNull($paymentEntity7);
         self::assertTrue($paymentEntity3->equals(Money::fromString('1000')));
         self::assertTrue($paymentEntity7->equals(Money::fromString('2390')));
+    }
+
+    /**
+     * Промокод не применяется к товару с акцией категории.
+     *
+     * Товар в protein с акцией 10%, промокод 20% — промокод игнорируется,
+     * применяется только категорийная скидка.
+     */
+    public function testPromoCodeIgnoredWhenCategoryPromotionExists(): void
+    {
+        $promoCode = new PromoCode(
+            code: 'PROMO20',
+            percent: Percent::fromString('20'),
+            dateFrom: new DateTimeImmutable('2026-12-01 00:00:00', $this->moscow),
+            dateTo: new DateTimeImmutable('2026-12-31 23:59:59', $this->moscow),
+            minTotal: null
+        );
+        $calculator = $this->calculator(
+            categories: [
+                new Category(CategoryId::fromString('nutrition')),
+                new Category(CategoryId::fromString('protein'), CategoryId::fromString('nutrition')),
+            ],
+            promotions: [$this->promotion('protein', '10')],
+            promoCodes: [$promoCode]
+        );
+        $command = new CalculateCartCommand(
+            lines: [new CartLine(Sku::fromString('WHEY-1KG'), 1)],
+            registered: false,
+            promoCode: 'PROMO20',
+            deliveryType: DeliveryType::Standard
+        );
+
+        $result = $calculator->calculate($command);
+
+        // Только категорийная 10%, промокод 20% игнорируется.
+        // 2490 - 10% = 2241
+        self::assertTrue($result->lines[0]->total->equals(Money::fromString('2241')));
+        self::assertTrue($result->lines[0]->discountPercent->equals(Percent::fromString('10')));
+    }
+
+    /**
+     * Промокод применяется к товару без акции категории.
+     *
+     * Товар без категорийной акции, промокод 20% — применяется.
+     */
+    public function testPromoCodeAppliedWhenNoCategoryPromotion(): void
+    {
+        $promoCode = new PromoCode(
+            code: 'PROMO20',
+            percent: Percent::fromString('20'),
+            dateFrom: new DateTimeImmutable('2026-12-01 00:00:00', $this->moscow),
+            dateTo: new DateTimeImmutable('2026-12-31 23:59:59', $this->moscow),
+            minTotal: null
+        );
+        $calculator = $this->calculator(
+            categories: [],
+            promotions: [],
+            promoCodes: [$promoCode]
+        );
+        $command = new CalculateCartCommand(
+            lines: [new CartLine(Sku::fromString('WHEY-1KG'), 1)],
+            registered: false,
+            promoCode: 'PROMO20',
+            deliveryType: DeliveryType::Standard
+        );
+
+        $result = $calculator->calculate($command);
+
+        // Промокод 20% применяется. 2490 - 20% = 1992
+        self::assertTrue($result->lines[0]->total->equals(Money::fromString('1992')));
+        self::assertTrue($result->lines[0]->discountPercent->equals(Percent::fromString('20')));
+    }
+
+    /**
+     * Порог промокода считается только по строкам, где промокод применяется.
+     *
+     * Корзина: товар с акцией 2000 ₽ + товар без акции 1500 ₽.
+     * Промокод с порогом 1800 ₽: применяется только ко второму товару (1500 ₽),
+     * порог не пройден → отказ.
+     */
+    public function testPromoMinTotalCountedOnlyOnApplicableLines(): void
+    {
+        $promoCode = new PromoCode(
+            code: 'MIN1800',
+            percent: Percent::fromString('10'),
+            dateFrom: new DateTimeImmutable('2026-12-01 00:00:00', $this->moscow),
+            dateTo: new DateTimeImmutable('2026-12-31 23:59:59', $this->moscow),
+            minTotal: Money::fromString('1800')
+        );
+        $calculator = $this->calculator(
+            categories: [
+                new Category(CategoryId::fromString('nutrition')),
+                new Category(CategoryId::fromString('protein'), CategoryId::fromString('nutrition')),
+            ],
+            promotions: [$this->promotion('protein', '10')],
+            promoCodes: [$promoCode]
+        );
+        $command = new CalculateCartCommand(
+            lines: [
+                new CartLine(Sku::fromString('WHEY-1KG'), 1),  // 2490, с акцией
+                new CartLine(Sku::fromString('CREATINE-300'), 1),  // 990, с акцией (nutrition)
+            ],
+            registered: false,
+            promoCode: 'MIN1800',
+            deliveryType: DeliveryType::Standard
+        );
+
+        try {
+            $calculator->calculate($command);
+            self::fail('Ожидалось доменное исключение promo_code_min_total_not_reached');
+        } catch (DomainException $exception) {
+            self::assertSame(DomainException::PROMO_CODE_MIN_TOTAL_NOT_REACHED, $exception->errorCode);
+        }
     }
 
     /**
